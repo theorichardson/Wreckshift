@@ -1,5 +1,9 @@
 # Wreckshift · Cinder Bowl and Switchyard
 
+[**Download Wreckshift for macOS**](https://github.com/theorichardson/Wreckshift/releases/latest/download/Wreckshift-macOS-arm64.zip)
+
+Requires an Apple Silicon Mac with macOS 13 or newer. Unzip the download and open **Wreckshift Switchyard.app**.
+
 To play the latest local macOS build, open **Wreckshift Switchyard.app** in this folder. Earlier builds are in `dist/`. Screenshots and the impact video are in `media/`.
 
 Drive the orange Brawler against four rivals, or press **Triangle** or **2** on the title screen for two players. In three-life rounds, the last truck running wins. Keep the front bumper pointed at a rival’s side, then back off to line up another run. A head-on hit damages both trucks. You can drive up every steel jump from any direction.
