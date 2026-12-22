@@ -6,7 +6,7 @@ var hits := {}
 var scrapes := {}
 var max_depth := 0.
 
-func wall(game, t, key: int):
+func wall(game, t, key: int, predicting := false):
 	if t.hp<=0:
 		return
 	var radial: Vector2 = game.arena.radial(t.point)
@@ -30,6 +30,8 @@ func wall(game, t, key: int):
 			continue
 		max_depth = maxf(max_depth,depth)
 		t.translate_flat(-n*depth)
+		if predicting:
+			continue
 		var span: Vector2 = t.hull.face(n,n.orthogonal())
 		var p: Vector2 = t.point+n*t.hull.extent(n)+n.orthogonal()*(span.x+span.y)*.5
 		_resolve(game,t,null,key,n,p,minf(1.62,t.position.y+1.54))

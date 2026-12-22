@@ -10,7 +10,7 @@ signal flip(slot: int)
 enum Phase { OFF, CONNECTING, LOBBY, RACING }
 enum Reject { CLOSED = 1, BAD_INVITE, FULL, STARTED }
 const PORT := 27481
-const VERSION := 1
+const VERSION := 2
 const MAX_DRIVERS := 3
 const RELIABLE := ENetPacketPeer.FLAG_RELIABLE
 const STALE_MS := 300
@@ -28,6 +28,8 @@ var round_id := 0
 var invite := ""
 var _pin := 0
 var _deadline := 0
+var sequence := 0
+var ack := [0,0,0]
 var drive := [Vector2.ZERO,Vector2.ZERO,Vector2.ZERO]
 var firing := [false,false,false]
 var _last_input := [0,0,0]
@@ -122,13 +124,16 @@ func _accept(peer: ENetPacketPeer, token: int):
 		_sync_room()
 
 func _clear_input():
+	sequence = 0
+	ack.fill(0)
 	drive.fill(Vector2.ZERO)
 	firing.fill(false)
 	_last_input.fill(0)
 
 func send_controls(axes: Vector2, fire: bool):
 	if server and phase==Phase.RACING:
-		server.send(1,PackedFloat32Array([round_id,axes.x,axes.y,int(fire)]).to_byte_array(),0)
+		sequence += 1
+		server.send(1,PackedFloat32Array([round_id,axes.x,axes.y,int(fire),sequence]).to_byte_array(),0)
 
 func request_flip():
 	if server and phase==Phase.RACING:
@@ -146,11 +151,14 @@ func _controls(peer: ENetPacketPeer, channel: int, data: PackedByteArray):
 	var index: int = guests[peer]
 	if channel==0 and data.size()==4 and data.decode_s32(0)==round_id:
 		flip.emit(index)
-	elif channel==1 and data.size()==16:
+	elif channel==1 and data.size()==20:
 		var input := data.to_float32_array()
 		var axes := Vector2(input[1],input[2])
 		if input[0]!=round_id or not axes.is_finite():
 			return
+		if not is_finite(input[4]) or input[4]<=ack[index] or input[4]>16777215:
+			return
+		ack[index] = int(input[4])
 		drive[index] = axes.clampf(-1,1)
 		firing[index] = input[3]==1
 		_last_input[index] = Time.get_ticks_msec()
@@ -160,6 +168,8 @@ func _from_host(channel: int, data: PackedByteArray):
 		var room := data.to_int32_array()
 		if room[0] not in [Phase.LOBBY,Phase.RACING] or room[1] not in [1,2]:
 			return
+		if room[4]!=round_id:
+			_clear_input()
 		phase = room[0]
 		slot = room[1]
 		roster = room[2] & 7

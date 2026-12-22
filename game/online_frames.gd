@@ -3,6 +3,8 @@ extends RefCounted
 # Each snapshot stands alone. The host sends the actual chassis rotation
 # (including rollovers) and four spring heights instead of re-running physics
 # on another machine. Five trucks plus pads fit in a single small datagram.
+const Prediction = preload("res://prediction.gd")
+var prediction := Prediction.new()
 const RATE := 30.
 const HEADER := 5
 const TRUCK := 31
@@ -31,6 +33,8 @@ func pack(game) -> PackedFloat32Array:
 			t.wheels[0].position.y,t.wheels[1].position.y,t.wheels[2].position.y,t.wheels[3].position.y,
 			t.steering,t.spin,t.speed,t.wheel_speed,t.hp,t.lives,t.respawn_time,
 			t.ammo,t.kos,flags,missing,t.flash,t.hull.high]))
+	for i in [1,2]:
+		data.append_array(Prediction.pack(game.trucks[i],game.online.ack[i]))
 	for pad in game.weapons.pads:
 		data.append(pad.timer)
 	for shot in game.weapons.shots:
@@ -39,7 +43,8 @@ func pack(game) -> PackedFloat32Array:
 	return data
 
 func receive(game, data: PackedFloat32Array):
-	var pads: int = HEADER+TRUCK*game.trucks.size()
+	var states: int = HEADER+TRUCK*game.trucks.size()
+	var pads := states+2*Prediction.FIELDS
 	var shots: int = pads+game.weapons.pads.size()
 	for value in data:
 		if not is_finite(value):
@@ -63,9 +68,16 @@ func receive(game, data: PackedFloat32Array):
 		var t = game.trucks[i]
 		var k: int = HEADER+i*TRUCK
 		var reset: bool = first or (t.hp<=0)!=(data[k+22]<=0) or t.point.distance_squared_to(Vector2(data[k+11],data[k+12]))>36
+		var previous: Vector2 = t.point
+		var facing: float = t.heading
+		var local: bool = t==game.player
+		var enabled: bool = game.mode==game.Mode.FIGHT and data[k+22]>0 and not (int(data[k+27]) & (TUMBLING|INVERTED))
 		_status(game,t,k)
-		if reset or game.mode!=game.Mode.FIGHT:
+		if reset or game.mode!=game.Mode.FIGHT or (local and enabled):
 			_pose(t,k,1.)
+		if local:
+			prediction.correct(t,data,k,states+(game.online.slot-1)*Prediction.FIELDS,previous,facing,reset and not first,enabled)
+		if reset or game.mode!=game.Mode.FIGHT:
 			t.last_track.fill(Vector2.INF)
 	for i in game.weapons.pads.size():
 		var pad = game.weapons.pads[i]
@@ -162,6 +174,10 @@ func step(game,dt: float):
 	game.notice -= dt
 	game.fx.step(dt)
 	game.weapons.step(dt,false)
+	if game.mode==game.Mode.FIGHT and prediction.active:
+		prediction.step(game.player,game.online.sequence,game.controls.drive[0])
+		if not prediction.stalled:
+			game._trail(game.player)
 	if remaining<=0:
 		return
 	var weight := minf(1.,dt/remaining)
@@ -169,6 +185,8 @@ func step(game,dt: float):
 	for i in game.trucks.size():
 		var t = game.trucks[i]
 		var k: int = HEADER+i*TRUCK
+		if t==game.player and prediction.active:
+			continue
 		_pose(t,k,weight)
 		if t.hp>0 and not (int(target[k+27]) & TUMBLING):
 			game._trail(t)

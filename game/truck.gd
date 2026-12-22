@@ -136,7 +136,7 @@ func contact_push(delta: Vector2, at: Vector3, inertia: float):
 	kick += delta-forward*drive_delta
 	_weight_transfer(front().dot(delta),front().cross(delta))
 
-func drive(dt: float, gas: float, turn: float):
+func drive(dt: float, gas: float, turn: float, predicting := false):
 	reload = maxf(0,reload-dt)
 	flash = maxf(0,flash-dt)
 	powered = gas>0 or (gas<0 and speed<0)
@@ -185,6 +185,8 @@ func drive(dt: float, gas: float, turn: float):
 	var descent := -suspension.velocity.x
 	var flying := suspension.contacts==0
 	_pose(dt,yaw_rate*speed*.59)
+	if predicting:
+		return
 	if flying and suspension.contacts>0 and descent>3:
 		game.land(self,descent)
 		if hp<=0:
