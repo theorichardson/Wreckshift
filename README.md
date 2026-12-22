@@ -73,6 +73,8 @@ Mud tracks last until restart. Each grounded tire prints its tread into the surf
 
 Open `game/project.godot` in Godot 4.8. For the commands below, run from the repository root with the Godot 4.8 editor at `.tools/Godot.app` and the matching macOS export template at `.tools/macos.zip`. Both are local dependencies excluded from Git.
 
+After editing the game, run `./run-wreckshift` to rebuild and relaunch `Wreckshift Switchyard.app` at the same path. The command replaces the local app after a successful export and restarts that instance if it is running.
+
 ```sh
 GODOT=.tools/Godot.app/Contents/MacOS/Godot
 "$GODOT" --path game --headless --import
@@ -81,7 +83,6 @@ for test in drive impacts mud stance ram two_player lives controllers arenas; do
     "$GODOT" --path game --headless --fixed-fps 60 --script "res://tests/$test.gd"
 done
 "$GODOT" --path game --fixed-fps 60 --disable-vsync --script res://tests/charge.gd
-"$GODOT" --path game --headless --export-release macOS "../Wreckshift Switchyard.app"
 ```
 
 The editable model is in `art/Brawler.blend`. Use Solid shading with Vertex colors. Running Blender with `--background --factory-startup -P art/make_wreckshift.py` replaces the blend and `game/Brawler.glb`. Keep the panel names, wheel pivots and paint swatches when exporting by hand.
