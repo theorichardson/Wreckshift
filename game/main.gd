@@ -1,0 +1,499 @@
+extends Node
+
+const Truck = preload("res://truck.gd")
+const Arena = preload("res://arena.gd")
+const Arsenal = preload("res://weapons.gd")
+const Overlay = preload("res://hud.gd")
+enum Mode { READY, FIGHT, PAUSED, WIN, LOSS }
+
+# Keep the chosen arena and mode across rematches.
+static var two_player := OS.get_cmdline_user_args().has("--two-player")
+static var large_map := OS.get_cmdline_user_args().has("--switchyard")
+static var unlimited_lives := true
+
+var endless: bool:
+	get: return two_player and unlimited_lives
+
+var mode := Mode.READY
+var paused_from := Mode.READY
+var arena := Arena.new()
+var camera := Camera3D.new()
+var viewport := SubViewport.new()
+var screen := TextureRect.new()
+var hud := Overlay.new()
+var audio := preload("res://sounds.gd").new()
+var fx := preload("res://effects.gd").new()
+var weapons := Arsenal.new()
+var trucks: Array[Truck] = []
+var player: Truck
+var player2: Truck
+var controls := preload("res://controls.gd").new()
+var disconnected := -1
+var elapsed := 0.
+var alive := 5 # Drivers still in contention, including those waiting to respawn.
+var shake := 0.
+var camera_yaw := 0.
+var zoom := 0.
+var camera_height := 0.
+var focus := Vector2.ZERO
+var message := ""
+var notice := 0.
+var contacts := preload("res://impacts.gd").new()
+var jolt := Vector2.ZERO
+var end_delay := 0.
+var result := Mode.READY
+
+func _ready():
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	controls.sync(Input.get_connected_joypads(),two_player)
+	Input.joy_connection_changed.connect(_pad_changed)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	viewport.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(viewport)
+	screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	screen.texture = viewport.get_texture()
+	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(screen)
+	get_viewport().size_changed.connect(_resize)
+	viewport.add_child(arena)
+	arena.build(large_map)
+	arena.add_child(camera)
+	arena.add_child(fx)
+	fx.arena = arena
+	fx.debris_hit.connect(_debris_hit)
+	arena.add_child(weapons)
+	weapons.build(self)
+	add_child(audio)
+	_spawn("BRAWLER","ec8053")
+	_spawn("VIPER","54c1ac")
+	_spawn("RELAY","e6bb64")
+	_spawn("HAVOC","bd739a")
+	_spawn("HEX","88b1d2")
+	player = trucks[0]
+	player2 = trucks[1] if two_player else null
+	hud.game = self
+	add_child(hud)
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	focus = player.point
+	_configure_view()
+
+func _resize():
+	var size := get_viewport().get_visible_rect().size
+	viewport.size = Vector2i(round(540*size.x/size.y),540)
+	if player2:
+		# Keep the whole wall, roofs and player markers in frame even in a narrow window.
+		var aspect := float(viewport.size.x)/viewport.size.y
+		camera.size = maxf(65.,(78.+2*arena.run)/aspect)
+		screen.material.set_shader_parameter("span",camera.size*Vector2(aspect,1./camera.basis.z.y))
+
+func _configure_view():
+	if player2:
+		# Fixed heading and equal scale at both ends of the bowl.
+		camera.position = Vector3(0,54,40)
+		camera.look_at(Vector3(0,3,0))
+		camera.set_orthogonal(65.,1.,130.)
+		screen.material = ShaderMaterial.new()
+		screen.material.shader = preload("res://bowl.gdshader")
+		screen.material.set_shader_parameter("run",arena.run)
+		arena.clear_view(Vector2(0,40),Vector2.ZERO)
+	else:
+		camera.set_perspective(54,1.,4000.)
+		screen.material = null
+	_resize()
+	_follow(0)
+
+func _spawn(callsign: String, tint: String):
+	var start = arena.grid(two_player)[trucks.size()]
+	var truck := Truck.new()
+	arena.add_child(truck)
+	truck.setup(self,start[0],start[1],callsign,Color(tint))
+	trucks.append(truck)
+
+func is_human(t: Truck) -> bool:
+	return t==player or t==player2
+
+func _select_mode(shared: bool):
+	if mode==Mode.FIGHT or shared==two_player:
+		return
+	two_player = shared
+	if not shared and not controls.has_pad(0):
+		controls.sync(Input.get_connected_joypads(),false)
+	if mode!=Mode.READY:
+		restart()
+		return
+	player2 = trucks[1] if shared else null
+	_reset_grid()
+
+func _toggle_lives():
+	if mode==Mode.READY and two_player:
+		unlimited_lives = not unlimited_lives
+
+func _switch_map():
+	if mode!=Mode.READY:
+		return
+	large_map = not large_map
+	arena.set_layout(large_map)
+	weapons.build(self)
+	_reset_grid()
+
+func _reset_grid():
+	var grid := arena.grid(two_player)
+	for i in trucks.size():
+		trucks[i].point = grid[i][0]
+		trucks[i].heading = grid[i][1]
+		trucks[i].recover()
+	_configure_view()
+
+func _notification(what: int):
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and mode==Mode.FIGHT:
+		pause_match()
+
+func pause_match():
+	if mode==Mode.PAUSED:
+		disconnected = -1
+		mode = paused_from
+		get_tree().paused = false
+	elif mode==Mode.FIGHT or mode==Mode.READY:
+		paused_from = mode
+		mode = Mode.PAUSED
+		get_tree().paused = true
+
+func _pad_changed(_device: int, _connected: bool):
+	_sync_pads(Input.get_connected_joypads())
+
+func _sync_pads(connected: Array):
+	if mode==Mode.FIGHT:
+		for slot in (2 if two_player else 1):
+			if controls.has_pad(slot) and controls.devices[slot] not in connected:
+				disconnected = slot
+				pause_match()
+				break
+	controls.sync(connected,two_player)
+	if disconnected>=0 and controls.has_pad(disconnected):
+		disconnected = -1
+
+func _input(event: InputEvent):
+	if not event is InputEventJoypadButton or not event.pressed:
+		return
+	var slot := controls.slot_for(event.device)
+	if slot<0:
+		return
+	# Triangle switches modes from either controller, even before P2 joins.
+	if event.button_index==JOY_BUTTON_Y and mode!=Mode.FIGHT:
+		if player2:
+			controls.choose(0,event.device)
+		_select_mode(not two_player)
+		return
+	if slot==1 and not player2:
+		return
+	match event.button_index:
+		JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT:
+			if player2 and mode==Mode.READY:
+				controls.choose(int(event.button_index==JOY_BUTTON_DPAD_RIGHT),event.device)
+		JOY_BUTTON_START:
+			pause_match()
+		JOY_BUTTON_B:
+			var t := player if slot==0 else player2
+			if mode==Mode.FIGHT and t.inverted and t.hp>0:
+				t.recover()
+		JOY_BUTTON_X:
+			if mode==Mode.READY:
+				_toggle_lives()
+			elif mode in [Mode.PAUSED,Mode.WIN,Mode.LOSS]:
+				restart()
+		JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN:
+			if mode==Mode.READY:
+				_switch_map()
+			elif mode==Mode.PAUSED and event.button_index==JOY_BUTTON_DPAD_UP:
+				audio.muted = not audio.muted
+		JOY_BUTTON_A:
+			if mode==Mode.READY:
+				mode = Mode.FIGHT
+
+func _unhandled_key_input(event: InputEvent):
+	if not event.pressed or event.echo:
+		return
+	match event.keycode:
+		KEY_L:
+			_toggle_lives()
+		KEY_Q, KEY_E:
+			_switch_map()
+		KEY_1, KEY_2:
+			_select_mode(event.keycode==KEY_2)
+		KEY_ESCAPE, KEY_P:
+			pause_match()
+		KEY_M:
+			audio.muted = not audio.muted
+		KEY_R:
+			if mode==Mode.FIGHT and player.inverted and player.hp>0:
+				player.recover()
+			elif mode in [Mode.PAUSED,Mode.LOSS,Mode.WIN]:
+				restart()
+		KEY_BACKSPACE:
+			if player2 and mode==Mode.FIGHT and player2.inverted and player2.hp>0:
+				player2.recover()
+		KEY_ENTER, KEY_SPACE:
+			if mode==Mode.READY:
+				mode = Mode.FIGHT
+			elif not player2 and mode in [Mode.WIN,Mode.LOSS] and event.keycode==KEY_ENTER:
+				restart()
+
+func restart():
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+func _physics_process(dt: float):
+	if mode==Mode.PAUSED:
+		return
+	controls.poll(two_player)
+	if mode==Mode.READY and (controls.drive[0].y!=0 or controls.drive[1].y!=0):
+		mode = Mode.FIGHT
+	if mode==Mode.FIGHT:
+		for t in trucks:
+			if t.respawn_time>0:
+				t.respawn_time -= dt
+				if t.respawn_time<=0:
+					_respawn(t)
+	fx.step(dt)
+	weapons.step(dt,mode==Mode.FIGHT)
+	if mode!=Mode.FIGHT:
+		return
+	elapsed += dt
+	notice -= dt
+	for t in trucks:
+		if t.hp<=0:
+			continue
+		if is_human(t):
+			var slot := 0 if t==player else 1
+			var axes: Vector2 = controls.drive[slot]
+			t.drive(dt,axes.y,axes.x)
+			if controls.fire[slot]:
+				weapons.fire(t)
+		else:
+			_bot(t,dt)
+	_solve_contacts()
+	for t in trucks:
+		if t.hp>0:
+			_trail(t)
+	if end_delay>0:
+		end_delay -= dt
+		if end_delay<=0:
+			mode = result
+
+func _bot(t: Truck, dt: float):
+	if t.inverted and t.tumble_time>2.75:
+		t.recover()
+	t.seek -= dt
+	if t.seek<=0 or not t.target or t.target.hp<=0:
+		var score := INF
+		for rival in trucks:
+			if rival==t or rival.hp<=0:
+				continue
+			var value := t.point.distance_to(rival.point)+randf_range(0,6)
+			# Spread the opening charges around the field.
+			for peer in trucks:
+				if peer!=t and peer.hp>0 and peer.target==rival:
+					value += 10.
+			if value<score:
+				score = value
+				t.target = rival
+		t.seek = randf_range(1.5,2.95)
+	if not t.target or t.target.hp<=0:
+		t.drive(dt,0,0)
+		return
+	var dist := t.point.distance_to(t.target.point)
+	var goal: Vector2 = t.target.point+t.target.motion()*clampf(dist/36.,.04,.48)
+	if t.ammo<=0 and dist>8:
+		var best := dist*.96
+		for pad in weapons.pads:
+			if pad.timer>0:
+				continue
+			var value := t.point.distance_to(pad.p)+goal.distance_to(pad.p)*.48
+			if value<best:
+				best = value
+				goal = pad.p
+	var angle := t.front().angle_to(goal-t.point)
+	var outward := arena.radial(t.point)
+	var wall := outward.length()>31 and t.front().dot(outward.normalized())>.42
+	t.stuck = t.stuck+dt if absf(t.speed)<2 and not t.tumble else 0.
+	if t.backing<=0 and (wall or t.stuck>.69 or (absf(angle)>1.89 and dist<10)):
+		t.backing = randf_range(.73,1.14)
+		t.stuck = 0
+	if t.backing>0:
+		t.backing -= dt
+		t.drive(dt,-1,-signf(angle))
+	else:
+		t.drive(dt,clampf(1.04-absf(angle)*.44,.32,.97),clampf(angle*1.83,-1,1))
+	if t.ammo>0 and absf(angle)<.35 and dist<31 and randf()<.22:
+		weapons.fire(t)
+
+func _solve_contacts():
+	# Separating one pair can push a third truck into a barrier. Stop as
+	# soon as the largest correction is below a centimetre.
+	for iteration in 32:
+		contacts.max_depth = 0
+		for i in trucks.size():
+			for j in range(i):
+				_collide(trucks[i],trucks[j],i*10+j)
+		for i in trucks.size():
+			contacts.wall(self,trucks[i],-1-i)
+		if contacts.max_depth<.003:
+			break
+
+func _collide(a: Truck, b: Truck, key: int):
+	contacts.pair(self,a,b,key)
+
+func _trail(t: Truck):
+	if t.tumble:
+		t.last_track.fill(Vector2.INF)
+		return
+	if t.hp<46 and randf()<.29:
+		fx.puff(t.body.to_global(Vector3(0,4.66,-2.15)),"403649" if t.hp<24 else "746574",.73)
+	for i in 4:
+		var wheel := t.wheels[i].global_position
+		var p := Vector2(wheel.x,wheel.z)
+		if t.suspension.travel[i]<=-t.Springs.DROOP+.001 or arena.sample(p)>.01 or wheel.y>t.Springs.RADIUS+.24:
+			t.last_track[i] = Vector2.INF
+			continue
+		var before := t.last_track[i]
+		var steer := t.steering*.51 if i<2 else 0.
+		t.last_track[i] = arena.ruts.mark(before,p,t.heading+steer)
+		if i>=2 and before!=t.last_track[i] and absf(t.speed)>5.:
+			fx.mud(p,t.motion())
+
+func detach(part: MeshInstance3D, v: Vector2, tire: bool):
+	fx.detach(part,v,tire)
+
+func _debris_hit(p: Vector2, speed: float, tire: bool):
+	var volume := _proximity(p)*clampf(speed*.035,.08,.38)
+	audio.effect("land" if tire else "clatter",volume)
+
+func land(t: Truck, descent: float):
+	var p := Vector3.ZERO
+	var count := 0
+	for i in 4:
+		if t.suspension.travel[i]<=-t.Springs.DROOP:
+			continue
+		var pos: Vector3 = t.wheels[i].global_position
+		pos.y = arena.sample(Vector2(pos.x,pos.z))+.08
+		p += pos
+		count += 1
+		fx.puff(pos,"94624c",clampf(descent*.12,.38,1.35))
+	if count==0:
+		return
+	p /= count
+	var loss := maxf(0,descent*descent-90)*.09
+	if loss>0:
+		t.damage(loss,null,t.point.direction_to(Vector2(p.x,p.z)),p)
+	impact(Vector2(p.x,p.z),descent,"land")
+
+func scrape(at: Vector3, speed: float):
+	var p := Vector2(at.x,at.z)
+	var volume := _proximity(p)*clampf(speed/19,.16,.84)
+	audio.effect("scrape",volume)
+	fx.burst(at,clampi(int(speed*.39),2,8))
+
+func crash(at: Vector3, strength: float, surface: String):
+	var p := Vector2(at.x,at.z)
+	if surface=="land":
+		fx.puff(at,"94624c",.82)
+	elif strength>4:
+		fx.burst(at,clampi(int(strength*1.8),5,44),false,smoothstep(4,19,strength))
+	impact(p,strength,surface)
+
+func _proximity(p: Vector2) -> float:
+	var distance := player.point.distance_to(p)
+	if player2:
+		distance = minf(distance,player2.point.distance_to(p))
+	return 1.-smoothstep(4,35,distance)
+
+func impact(p: Vector2, strength: float, sound := "metal"):
+	var factor := _proximity(p)
+	var size := clampf(strength/21.,0.,1.)
+	var force := size*factor*factor
+	if force>shake:
+		var right := Vector2(camera.basis.x.x,camera.basis.x.z)
+		var side := right.dot(p.direction_to(player.point))
+		jolt = Vector2(side*.58,-.56 if sound=="land" else -.24)*force
+		shake = force
+	audio.hit(sound,strength,factor)
+
+func _respawn(t: Truck):
+	# The outer lane is clear of ramps. Start between crates, away from
+	# wrecks and where other trucks are about to drive.
+	var best := Vector2.ZERO
+	var clearance := -1.
+	for spot in arena.starts:
+		var nearest := INF
+		for other in trucks:
+			if other==t:
+				continue
+			var end := other.point
+			if other.hp>0:
+				end += other.motion()*.6
+			var closest := Geometry2D.get_closest_point_to_segment(spot,other.point,end)
+			nearest = minf(nearest,spot.distance_squared_to(closest))
+		if nearest>clearance:
+			clearance = nearest
+			best = spot
+	t.respawn(best)
+	if t==player and not player2:
+		camera_yaw = t.heading
+		camera_height = 0
+	if is_human(t):
+		audio.effect("pickup")
+
+func wreck(t: Truck):
+	if not endless:
+		t.lives -= 1
+	if t.lives>0:
+		t.respawn_time = Truck.RESPAWN_DELAY
+	else:
+		alive -= 1
+	impact(t.point,26,"boom")
+	fx.burst(t.position+Vector3.UP*2,49,true)
+	message = t.callsign+(" WRECKED" if t.lives>0 else " ELIMINATED")
+	notice = 1.45
+	t.leave_wreck()
+	t.speed = 0
+	t.wheel_speed = 0
+	if endless:
+		return
+	var eliminated := player.lives==0 and (not player2 or player2.lives==0)
+	if eliminated or alive<=1:
+		result = Mode.LOSS if eliminated else Mode.WIN
+		# Further wrecks during the finish must not restart the timer.
+		if end_delay<=0:
+			end_delay = 1.34
+
+func _process(dt: float):
+	arena.ruts.upload()
+	audio.mix(dt,player,mode==Mode.FIGHT,player2)
+	if mode!=Mode.PAUSED:
+		_follow(dt)
+	hud.queue_redraw()
+
+func _follow(dt: float):
+	shake *= exp(-dt*10)
+	jolt = jolt.lerp(Vector2.ZERO,1-exp(-dt*14))
+	if player2:
+		camera.h_offset = jolt.x*.38
+		camera.v_offset = jolt.y*.38
+		return
+	var combat := mode!=Mode.READY and not (mode==Mode.PAUSED and paused_from==Mode.READY)
+	var wide := Input.is_key_pressed(KEY_TAB) or controls.pressed(0,JOY_BUTTON_LEFT_SHOULDER)
+	camera_yaw = lerp_angle(camera_yaw,player.heading,minf(1,dt*4.3))
+	zoom = lerpf(zoom,1.71 if wide else (1. if combat else 0.),minf(1,dt*3))
+	camera_height = lerpf(camera_height,maxf(0,player.position.y),minf(1,dt*5))
+	var forward := Vector2(sin(camera_yaw),-cos(camera_yaw))
+	var view := forward.rotated(-.67+.24*minf(zoom,1.))
+	focus = player.point+forward*(3.5+zoom*2.65)
+	var behind := focus-view*(19.5+zoom*6.0)
+	camera.position = Vector3(behind.x,camera_height+13.3+zoom*8.5,behind.y)
+	camera.look_at(Vector3(focus.x,camera_height+1.94,focus.y))
+	arena.clear_view(behind,player.point)
+	# Trim the nearest rows of seats without clipping the tall cab.
+	camera.near = 1.+(8.+7.*zoom)*smoothstep(33.,50.,arena.radial(behind).length())
+	camera.h_offset = jolt.x+randf_range(-shake,shake)*.29
+	camera.v_offset = jolt.y+randf_range(-shake,shake)*.23

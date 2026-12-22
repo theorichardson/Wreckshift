@@ -1,0 +1,7 @@
+.tools/
+*.app/
+*.blend[0-9]*
+.DS_Store
+game/.godot/
+game/export_credentials.cfg
+dist/
