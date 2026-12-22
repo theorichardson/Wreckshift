@@ -6,6 +6,7 @@ const COLORS := ["ff9463","7ae0cc"]
 var game
 var pads := []
 var shots := []
+var sequence := 0
 
 func build(host):
 	game = host
@@ -80,7 +81,7 @@ func step(dt: float, active: bool):
 			t.reload = .14 if game.is_human(t) else .87
 			pad.timer = 11.
 			pad.display.hide()
-			if game.is_human(t):
+			if t==game.player or t==game.player2:
 				game.audio.effect("pickup")
 			break
 	if not active:
@@ -150,8 +151,14 @@ func fire(t):
 		dir = t.point.direction_to(target.point+lead.limit_length(5))
 	var start: Vector2 = t.point+dir*4.14
 	var p := Vector3(start.x,t.body.to_global(Vector3(0,4.54,-4.1)).y,start.y)
-	var node = game.arena.prop(self,p,Vector3(.42,.42,1.32) if rocket else Vector3(.129,.129,1.41),"f68d48" if rocket else "ffe6a3",false,true)
-	node.rotation.y = -dir.angle()-PI/2
-	shots.append({"node":node,"dir":dir,"rocket":rocket,"owner":t,"target":target})
+	var node = projectile(p,dir,rocket)
+	sequence += 1
+	shots.append({"id":sequence,"node":node,"dir":dir,"rocket":rocket,"owner":t,"target":target})
 	game.fx.burst(p,4)
 	game.audio.effect("rocket" if rocket else "burst",1. if game.is_human(t) else .32)
+
+
+func projectile(p: Vector3, dir: Vector2, rocket: bool) -> Node3D:
+	var node = game.arena.prop(self,p,Vector3(.42,.42,1.32) if rocket else Vector3(.129,.129,1.41),"f68d48" if rocket else "ffe6a3",false,true)
+	node.rotation.y = -dir.angle()-PI/2
+	return node

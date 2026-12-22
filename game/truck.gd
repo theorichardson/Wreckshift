@@ -227,15 +227,7 @@ func _pose(dt: float, lateral: float, reset := false):
 	if not reset:
 		_balance(dt,lateral)
 	suspension.settle_wheels(lift_angle)
-	for i in 4:
-		var c: Vector2 = Springs.CORNERS[i]
-		var hub := Vector3(c.x,suspension.wheel_y[i]-suspension.heave,-c.y)
-		wheels[i].position = hub
-		var left := i-i%2
-		var rise := suspension.wheel_y[left+1]-suspension.wheel_y[left]
-		var axle := Basis(Vector3.BACK,atan2(rise,2*Springs.HALF_TRACK))
-		wheels[i].basis = axle*Basis(Vector3.UP,-steering*.51 if i<2 else 0)*Basis(Vector3.RIGHT,spin)
-		shocks[i].pose(body.transform,hub,axle)
+	_pose_wheels()
 	if lift_angle!=0:
 		var side := signf(lift_angle)
 		var edge := 0 if side>0 else 1
@@ -253,6 +245,17 @@ func _pose(dt: float, lateral: float, reset := false):
 	for i in 4:
 		var pose := debris_body.transform.affine_inverse()*wheels[i].transform
 		debris_body.get_child(i+first_tire).transform = pose.rotated_local(Vector3.BACK,PI*.5)
+
+func _pose_wheels():
+	for i in 4:
+		var c: Vector2 = Springs.CORNERS[i]
+		var hub := Vector3(c.x,suspension.wheel_y[i]-suspension.heave,-c.y)
+		wheels[i].position = hub
+		var left := i-i%2
+		var rise := suspension.wheel_y[left+1]-suspension.wheel_y[left]
+		var axle := Basis(Vector3.BACK,atan2(rise,2*Springs.HALF_TRACK))
+		wheels[i].basis = axle*Basis(Vector3.UP,-steering*.51 if i<2 else 0)*Basis(Vector3.RIGHT,spin)
+		shocks[i].pose(body.transform,hub,axle)
 
 func leave_wreck():
 	# Crush the cab cage down below the axles. Use the same low frame for

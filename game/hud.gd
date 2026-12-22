@@ -66,14 +66,18 @@ func _keys(x: float, y: float, actions: Array):
 		x += (bold if i==0 else regular).get_string_size(description,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+32
 
 func _draw():
-	if not game or not game.player:
+	if not game or not game.player or game.room.visible:
 		return
 	if game.mode==game.Mode.FIGHT:
 		_tags()
+		if game.racing:
+			_online_score()
 		if game.player2:
 			_shared_instruments()
 		else:
 			_instruments()
+	elif game.racing:
+		_online_result()
 	else:
 		if game.player2 and game.mode==game.Mode.READY:
 			_tags()
@@ -127,7 +131,7 @@ func _menu():
 		var cap := bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+16
 		draw_style_box(keycap,Rect2(x+width-cap-14,159,cap,27))
 		_text(label,x+width-14-cap*.5,178,14,PAPER,true,.5)
-		_keys(MARGIN,229,[switch])
+		_keys(MARGIN,229,[switch,["O","Online"]])
 		if game.player2:
 			_keys(MARGIN,269,[["Square / L" if pads else "L","Use 3 lives" if game.endless else "Unlimited lives"]])
 	else:
@@ -194,7 +198,7 @@ func _shared_instruments():
 		_text("Muted",32,36,14,SUBTLE,false,0,3)
 
 func _instruments():
-	var t = game.player
+	var t = game.camera_driver()
 	var y := size.y-28
 	draw_texture_rect(bottom_fade,Rect2(0,size.y-156,size.x,156),false)
 	# Keep the existing speed and map as the two visual anchors.
@@ -258,7 +262,7 @@ func _minimap():
 		if other.hp<=0:
 			continue
 		var p: Vector2 = mid+other.point.rotated(yaw)*scale_factor
-		if other==game.player:
+		if other==game.camera_driver():
 			var d: Vector2 = other.front().rotated(yaw)
 			draw_colored_polygon(PackedVector2Array([p+d*9,p-d*6+d.orthogonal()*6,p-d*6-d.orthogonal()*6]),GOLD)
 		else:
@@ -269,12 +273,13 @@ func _target(t):
 	return game.weapons.aim(t) if t and t.ammo>0 and t.hp>0 and not t.tumble and not t.inverted else null
 
 func _tags():
-	var target = _target(game.player)
+	var target = _target(game.camera_driver())
 	var target2 = _target(game.player2)
 	for t in game.trucks:
 		var driver: bool = game.player2!=null and game.is_human(t)
+		var guest: bool = game.racing and game.is_human(t) and t!=game.camera_driver()
 		var locked: bool = t==target or t==target2
-		if t.hp<=0 or (not driver and (t==game.player or (t.hp>=100 and not locked))):
+		if t.hp<=0 or (not driver and (t==game.camera_driver() or (t.hp>=100 and not locked and not guest))):
 			continue
 		var point: Vector3 = Vector3(t.point.x,t.hull.high+.42,t.point.y)
 		if game.camera.is_position_behind(point):
@@ -295,8 +300,9 @@ func _tags():
 		var span := 64. if t==target else 44.
 		draw_rect(Rect2(p.x-span*.5-1,p.y-4,span+2,5),Color("11131bda"))
 		draw_rect(Rect2(p.x-span*.5,p.y-3,span*t.hp*.01,3),PAPER if t.flash>0 else t.tint)
+		if t==target or guest:
+			_text(t.callsign.capitalize(),p.x,maxf(17.,p.y-12),15,t.tint if guest else PAPER,true,.5,4)
 		if t==target:
-			_text(t.callsign.capitalize(),p.x,p.y-12,15,PAPER,true,.5,4)
 			for side in [-1,1]:
 				var tip := p+Vector2(side*41,-9)
 				var dx := Vector2(side*5,0)
@@ -331,3 +337,43 @@ func _shared_tag(t, p: Vector2, aimed1: bool, aimed2: bool):
 			var dx := Vector2(side*6,0)
 			var tint := GOLD if aimed1 and (side<0 or not aimed2) else CYAN
 			draw_polyline(PackedVector2Array([tip+dx+Vector2.UP*6,tip,tip+dx+Vector2.DOWN*6]),tint,3.,true)
+
+func _online_score():
+	var drivers := 0
+	for i in game.online.MAX_DRIVERS:
+		drivers += int(game.online.has_driver(i))
+	draw_rect(Rect2(20,15,316,drivers*26+10),Color("10141dd9"))
+	var y := 37.
+	for t in game.trucks:
+		if not game.is_human(t):
+			continue
+		var nameplate: String = t.callsign.capitalize()+("  ·  You" if t==game.player else "")
+		_text(nameplate,32,y,16,t.tint,true,0,4)
+		_text("%d KO"%t.kos,215,y,15,PAPER,true,1,4)
+		_lives(t,232,y,t.tint)
+		y += 26
+	if game.player.lives<=0:
+		_text("Eliminated   ·   Watching "+game.camera_driver().callsign.capitalize(),size.x*.5,37,18,PAPER,true,.5,4)
+	var status := "Hosting" if game.online.hosting else "%d ms"%game.online.server.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)
+	draw_rect(Rect2(size.x-228,15,208,36),Color("10141dd9"))
+	_text(status+"    ·    Esc   Menu",size.x-32,37,16,PAPER,true,1,4)
+
+func _online_result():
+	draw_rect(Rect2(Vector2.ZERO,size),Color("101219aa"))
+	var title := "All drivers eliminated"
+	for t in game.trucks:
+		if game.is_human(t) and t.lives>0:
+			title = t.callsign.capitalize()+" wins"
+	_text(title,MARGIN,90,52,PAPER,true)
+	_text(game.arena.title+"    ·    Online",MARGIN,127,20,CYAN,true)
+	var y := 185.
+	for t in game.trucks:
+		var role := "You" if t==game.player else ("Driver" if game.is_human(t) else "Bot")
+		_text(t.callsign.capitalize(),MARGIN,y,21,t.tint,true)
+		_text(role,196,y,17,SUBTLE)
+		_text("%d KO"%t.kos,356,y,18,PAPER,true,1)
+		y += 36
+	if game.online.hosting:
+		_keys(MARGIN,y+35,[["R","Return everyone to lobby"],["Esc","Menu"]])
+	else:
+		_text("Waiting for the host    ·    Esc for menu",MARGIN,y+35,18,PAPER)

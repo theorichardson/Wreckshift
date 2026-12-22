@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+godot=.tools/Godot.app/Contents/MacOS/Godot
+app="Wreckshift Online.app"
+"$godot" --path game --headless --import
+"$godot" --path game --headless --export-release macOS "../$app"
+codesign --verify --deep --strict "$app"
+lipo "$app/Contents/MacOS/Wreckshift Online" -verify_arch arm64 x86_64
+version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+mkdir -p dist
+stage=$(mktemp -d "dist/online.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+folder="Wreckshift Online $version"
+mkdir "$stage/$folder"
+ditto "$app" "$stage/$folder/$app"
+cp PLAYTEST.txt "$stage/$folder/"
+ditto -c -k --sequesterRsrc --keepParent "$stage/$folder" "$stage/package.zip"
+mv "$stage/package.zip" "dist/$folder.zip"
+echo "Ready to share: dist/$folder.zip"

@@ -1,0 +1,68 @@
+WRECKSHIFT ONLINE   /   MAC PLAYTEST   /   0.10.0
+
+Two or three people, one Mac each. Each truck gets three lives.
+The host drives Brawler. Friends drive Viper and Relay in join order.
+Bots fill the other trucks. Everyone gets their own chase camera.
+
+BEFORE YOU PLAY
+
+Use the same Wreckshift Online zip on every Mac. Unzip it, then open
+Wreckshift Online.app. You don't need Godot or the project files.
+This private build is ad-hoc signed and hasn't been notarized by Apple.
+If macOS warns about an unidentified developer, verify the file with
+the person who sent it and review Apple's instructions before proceeding.
+https://support.apple.com/en-us/102445
+
+ON THE SAME HOME WI-FI
+
+Skip Tailscale. Go to START A ROUND below and choose LAN.
+
+PLAYING FROM DIFFERENT HOMES
+
+1. Everyone installs Tailscale for Mac, signs in with their own account
+   and connects. https://tailscale.com/download/mac
+2. The host visits https://console.tailscale.com/admin/machines and finds
+   the Mac running the game. Open its three-dot menu and select Share.
+   Use Copy invite link and make a separate single-use link for each
+   friend. Send each link privately. Each friend opens and accepts theirs.
+   Skip sharing if your friends already have access to this Mac through
+   Tailscale.
+3. In Wreckshift, choose VPN with the host's Tailscale address (100.x.x.x).
+   The Tailscale link grants network access. The game invite comes next.
+
+Only share your Mac with people you trust. Sharing may let them reach
+other services on that Mac. When done, use Share on the Machines page to
+revoke the shares. Closing the game only closes the game room.
+https://tailscale.com/docs/features/sharing
+
+START A ROUND
+
+1. Everyone presses O (the letter) at the title screen.
+2. Host picks the network and clicks Host, then Copy invite. Send the
+   same game invite privately to both friends. It looks like
+   100.80.10.25/123456. Use the actual invite from your lobby.
+3. Friends paste the whole game invite into Join a room and click Join.
+4. The host waits until everyone is listed, picks the map with Change map
+   and clicks Start round. An open slot becomes a bot.
+5. Drive with WASD or the arrow keys. Hit a crate and hold Space to fire.
+   R flips you upright when prompted. Hold Tab for a wider view. M mutes.
+   A controller also works. Use R2, L2, the left stick, Cross and Circle.
+
+Esc opens your menu. The round keeps going. The host can return everyone
+to the lobby from this menu or press R after the results. A bot takes
+over if a guest leaves. Rejoin from the lobby between rounds.
+Closing the host's room disconnects everyone.
+
+IF A FRIEND CAN'T JOIN
+
+- Check that you're using this Online build and the latest game invite.
+  A new room gets a new code. The host must still be in the lobby.
+- "This Mac" only works for testing on one computer. For remote friends,
+  check that Tailscale is connected and the share was accepted. If the
+  VPN address is missing, reopen Online after connecting.
+- If macOS asks, allow local network access and incoming connections
+  for Wreckshift Online on the network you trust. The game uses UDP
+  port 27481. Leave router port forwarding off.
+- If steering feels delayed, note the guest's millisecond reading at
+  the top right. Try switching hosts and compare. A screenshot and the
+  name of your truck and map help track down problems.

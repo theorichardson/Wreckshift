@@ -1,6 +1,10 @@
-# Wreckshift · Cinder Bowl and Switchyard
+# Wreckshift Online · Mac playtest
 
-To play the latest local macOS build, open **Wreckshift Switchyard.app** in this folder. Earlier builds are in `dist/`. Screenshots and the impact video are in `media/`.
+Open **Wreckshift Online.app** and press **O**. Use [the playtest guide](PLAYTEST.txt) to connect two or three Macs on the same network or across the internet using Tailscale. Give friends the zip in `dist/`. This build has a separate bundle ID and keeps the solo and couch modes below.
+
+The host runs the five-truck simulation and sends snapshots at 30 Hz. Guests send controls and display the host’s results. Guests may feel steering delay on slow connections. Loose debris, small dents and effects can differ. Use a trusted private network. The room code checks the invite and does not encrypt traffic.
+
+## Local modes
 
 Drive the orange Brawler against four rivals, or press **Triangle** or **2** on the title screen for two players. In three-life rounds, the last truck running wins. Keep the front bumper pointed at a rival’s side, then back off to line up another run. A head-on hit damages both trucks. You can drive up every steel jump from any direction.
 
@@ -77,12 +81,14 @@ Open `game/project.godot` in Godot 4.8. For the commands below, run from the rep
 GODOT=.tools/Godot.app/Contents/MacOS/Godot
 "$GODOT" --path game --headless --import
 "$GODOT" --path game
-for test in drive impacts mud stance ram two_player lives controllers arenas; do
+for test in drive impacts mud stance ram two_player lives controllers arenas online; do
     "$GODOT" --path game --headless --fixed-fps 60 --script "res://tests/$test.gd"
 done
 "$GODOT" --path game --fixed-fps 60 --disable-vsync --script res://tests/charge.gd
-"$GODOT" --path game --headless --export-release macOS "../Wreckshift Switchyard.app"
+./build-online
 ```
+
+The online test runs three game scenes with independent loopback sockets. Close any local test room on port 27481 first. The build script exports a universal Mac app, verifies its signature and puts a copy with the playtest guide in a zip under `dist/`.
 
 The editable model is in `art/Brawler.blend`. Use Solid shading with Vertex colors. Running Blender with `--background --factory-startup -P art/make_wreckshift.py` replaces the blend and `game/Brawler.glb`. Keep the panel names, wheel pivots and paint swatches when exporting by hand.
 
