@@ -1,8 +1,8 @@
 # Wreckshift Online · Mac playtest
 
-Press **O** in **Wreckshift Online.app**. A configured build offers **Create online room** and a short code. The LAN build uses local network invites. All players need 0.11.0. See [the playtest guide](PLAYTEST.txt).
+Press **O** in **Wreckshift Online.app**. A configured build offers **Create online room** and a short code. The LAN build uses local network invites. All players need 0.11.1. See [the playtest guide](PLAYTEST.txt).
 
-The host simulates five trucks and sends 30 snapshots per second. Each guest predicts their own driving, then replays unacknowledged inputs after host updates. Prediction stops after 250 ms without acknowledgements. Damage, other trucks, weapons, wrecks and rollovers stay under host control. The guest's ms reading measures input to host acknowledgement. Visible corrections can occur during crashes. LAN traffic is unencrypted.
+The host simulates five trucks and sends 30 snapshots per second. Each guest predicts their own driving, then replays unacknowledged inputs after host updates. A damped correction keeps late updates from jerking the chase camera. Prediction stops after 350 ms without acknowledgements. Other trucks follow a short buffer of timestamped poses and coast for up to 67 ms or two metres across packet gaps. Damage, other trucks, weapons, wrecks and rollovers stay under host control. The guest's ms reading measures input to host acknowledgement. Visible corrections can occur during crashes. LAN traffic is unencrypted.
 
 ## Epic setup for developers
 

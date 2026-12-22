@@ -22,7 +22,7 @@ static func credentials() -> HCredentials:
 		return null
 	var c := HCredentials.new()
 	c.product_name = "Wreckshift"
-	c.product_version = "0.11.0"
+	c.product_version = "0.11.1"
 	for key in ["product_id","sandbox_id","deployment_id","client_id","client_secret"]:
 		if not data.get(key) is String or data[key].strip_edges().is_empty():
 			return null

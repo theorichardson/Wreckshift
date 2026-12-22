@@ -3,7 +3,7 @@ extends RefCounted
 # Only the local guest replays inputs. Keep the host in charge of damage,
 # pickups, contact impulses, rollovers and the outcome of the round.
 const DT := 1./60
-const LIMIT := 15 # Bound speculative driving to a quarter second.
+const LIMIT := 21 # Allow 350 ms for a burst of late acknowledgements.
 const FIELDS := 20
 var history: Array[Vector2] = []
 var latest := 0
@@ -11,6 +11,10 @@ var active := true
 var offset := Vector2.ZERO
 var yaw := 0.
 var stalled := false
+var last_ack := 0
+var last_progress := 0
+var correction_speed := Vector2.ZERO
+var turn_speed := 0.
 
 static func pack(t, ack: int) -> PackedFloat32Array:
 	var s = t.suspension
@@ -18,8 +22,8 @@ static func pack(t, ack: int) -> PackedFloat32Array:
 		t.lift_angle,t.lift_rate,t.acceleration,s.heave,s.pitch,s.roll,s.contacts,
 		s.velocity.x,s.velocity.y,s.velocity.z,s.previous[0],s.previous[1],s.previous[2],s.previous[3]])
 
-func _advance(t, axes: Vector2):
-	t.drive(DT,axes.y,axes.x,true)
+func _advance(t, axes: Vector2, intermediate := false):
+	t.drive(DT,axes.y,axes.x,true,intermediate)
 	t.game.contacts.wall(t.game,t,0,true)
 
 # Remove the presentation offset before the next simulation tick. Neither
@@ -31,16 +35,27 @@ func _shift(t, delta: Vector2, angle: float):
 
 func step(t, seq: int, axes: Vector2):
 	latest = seq
-	if not active or stalled:
-		return
-	if history.size()>=LIMIT:
-		stalled = true
+	if not active:
 		return
 	history.append(axes)
+	if history.size()>LIMIT:
+		history.pop_front()
+	stalled = latest-last_progress>LIMIT
+	if stalled:
+		return
 	_shift(t,-offset,-yaw)
 	_advance(t,axes)
-	offset *= .72
-	yaw *= .72
+	# Filter the rate of correction, not the steering or throttle. A burst
+	# of acknowledgements shouldn't move the chase camera back and forth.
+	# Critically damped spring with a faster response for large impacts.
+	var rate := lerpf(12.,29.,smoothstep(.45,1.8,offset.length()))
+	var decay := exp(-rate*DT)
+	var shift := (correction_speed+offset*rate)*DT
+	var turn := (turn_speed+yaw*rate)*DT
+	correction_speed = (correction_speed-shift*rate)*decay
+	turn_speed = (turn_speed-turn*rate)*decay
+	offset = (offset+shift)*decay
+	yaw = (yaw+turn)*decay
 	_shift(t,offset,yaw)
 
 func correct(t, data: PackedFloat32Array, k: int, start: int, previous: Vector2, facing: float, snap: bool, enabled: bool):
@@ -48,12 +63,20 @@ func correct(t, data: PackedFloat32Array, k: int, start: int, previous: Vector2,
 	active = enabled
 	offset = Vector2.ZERO
 	yaw = 0
-	var pending := maxi(0,latest-int(data[start]))
+	# A steady but long round trip is different from an outage. Keep a
+	# bounded window of inputs while the host is still acknowledging them.
+	var ack := int(data[start])
+	if ack>last_ack:
+		last_progress = latest
+		last_ack = ack
+		stalled = false
+	var pending := maxi(0,latest-ack)
 	if not active or snap or not was_active:
 		history.clear()
+		correction_speed = Vector2.ZERO
+		turn_speed = 0.
 	while history.size()>pending:
 		history.pop_front()
-	stalled = pending>=LIMIT
 	if not active:
 		return
 	t.slip = data[start+1]
@@ -74,9 +97,12 @@ func correct(t, data: PackedFloat32Array, k: int, start: int, previous: Vector2,
 		s.wheel_y[i] = data[k+14+i]+s.heave
 	# Rebuild from the last acknowledged state, even if an input packet
 	# was dropped. Never simulate any pending input twice on that state.
-	for axes in history:
-		_advance(t,axes)
-	if not snap and was_active and previous.distance_to(t.point)<2.5:
+	for i in history.size():
+		_advance(t,history[i],i+1<history.size())
+	if not snap and was_active and previous.distance_to(t.point)<4.:
 		offset = previous-t.point
 		yaw = angle_difference(t.heading,facing)
 		_shift(t,offset,yaw)
+	else:
+		correction_speed = Vector2.ZERO
+		turn_speed = 0.

@@ -115,7 +115,7 @@ func _setup(reason: String):
 	rows.add_child(HSeparator.new())
 	if Session.Epic.credentials():
 		_button("Create online room",net.open_epic.bind(true),true)
-		_label("Epic Online Services uses a device ID for guest play. No Epic account needed.",15)
+		_label("Play across Wi-Fi networks. Epic uses a device ID for guests. No Epic account needed.",15)
 	else:
 		_label("LAN build   ·   Epic room codes are unavailable",16,HUD.GOLD,true)
 	_label("Join a room",20,HUD.PAPER,true)

@@ -136,7 +136,7 @@ func contact_push(delta: Vector2, at: Vector3, inertia: float):
 	kick += delta-forward*drive_delta
 	_weight_transfer(front().dot(delta),front().cross(delta))
 
-func drive(dt: float, gas: float, turn: float, predicting := false):
+func drive(dt: float, gas: float, turn: float, predicting := false, intermediate := false):
 	reload = maxf(0,reload-dt)
 	flash = maxf(0,flash-dt)
 	powered = gas>0 or (gas<0 and speed<0)
@@ -184,6 +184,13 @@ func drive(dt: float, gas: float, turn: float, predicting := false):
 	_spin(dt,gas)
 	var descent := -suspension.velocity.x
 	var flying := suspension.contacts==0
+	# During input replay only the last pose is displayed. A wall test
+	# still needs the full hull, even on an intermediate step.
+	if predicting and intermediate and game.arena.radial(point).length()<30.:
+		suspension.update(game.arena,point,front(),dt,acceleration,yaw_rate*speed*.59,false)
+		_balance(dt,yaw_rate*speed*.59)
+		suspension.settle_wheels(lift_angle)
+		return
 	_pose(dt,yaw_rate*speed*.59)
 	if predicting:
 		return

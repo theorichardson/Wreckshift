@@ -1,4 +1,4 @@
-WRECKSHIFT ONLINE   /   MAC PLAYTEST   /   0.11.0
+WRECKSHIFT ONLINE   /   MAC PLAYTEST   /   0.11.1
 
 Two or three people, one Mac each. Each truck gets three lives.
 The host drives Brawler. Friends drive Viper and Relay in join order.
@@ -15,8 +15,9 @@ https://support.apple.com/en-us/102445
 
 ONLINE WITH A ROOM CODE
 
-Everyone needs the same version. The zip marked LAN only works on a
-shared network. For room codes, use the Epic-enabled build.
+Use the same version on every Mac. Room codes work over the internet,
+including on different Wi-Fi networks. Use the Epic-enabled build.
+The zip marked LAN only works on a shared network.
 
 1. Open Wreckshift Online and press O (the letter).
 2. Host clicks Create online room, then Copy code. Send the code
