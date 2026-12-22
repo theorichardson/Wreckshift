@@ -1,0 +1,16 @@
+#!/bin/bash
+# Install the Mac Godot bindings locally without putting third-party binaries in Git.
+set -euo pipefail
+cd "$(dirname "$0")"
+dest=game/addons/epic-online-services-godot
+if [ -f "$dest/plugin.cfg" ]; then
+    grep -q 'version = "3.1.0"' "$dest/plugin.cfg" || { echo "Check existing EOSG version in $dest"; exit 1; }
+    exit 0
+fi
+mkdir -p .tools game/addons
+tmp=$(mktemp -d .tools/eos-install.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL --retry 2 https://github.com/3ddelano/epic-online-services-godot/releases/download/3.1.0/epic-online-services-godot-macos-705827e9978e97994f90c3cf7cd3923047fa6a50.zip -o "$tmp/eos.zip"
+echo "c1e97597d2eedb8f0b1fd8626e26c7639f37f43fdcce97a861bcc97557f1355a  $tmp/eos.zip" | shasum -a 256 -c -
+unzip -q "$tmp/eos.zip" -d "$tmp"
+mv "$tmp/epic-online-services-godot/addons/epic-online-services-godot" "$dest"

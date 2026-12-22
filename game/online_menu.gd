@@ -94,8 +94,8 @@ func refresh(reason := ""):
 		Session.Phase.OFF:
 			_setup(reason)
 		Session.Phase.CONNECTING:
-			_label("Joining room…",36,HUD.PAPER,true)
-			_label("Waiting for the host to accept your invite.")
+			_label("Creating room…" if net.hosting else "Joining room…",36,HUD.PAPER,true)
+			_label("Connecting through Epic Online Services…" if net.epic else "Waiting for the host to accept your invite.")
 			_button("Cancel",net.close)
 		Session.Phase.LOBBY:
 			_lobby()
@@ -109,12 +109,31 @@ func refresh(reason := ""):
 
 func _setup(reason: String):
 	_label("Play with friends",36,HUD.PAPER,true)
-	_label("Use the same Wi-Fi or connect through Tailscale.\nOne driver per Mac. Bots fill the other trucks.")
+	_label("One driver per Mac. Bots fill the other trucks.")
 	if reason:
 		_label(reason,16,HUD.GOLD,true)
 	rows.add_child(HSeparator.new())
-	_label("Host a room",20,HUD.PAPER,true)
+	if Session.Epic.credentials():
+		_button("Create online room",net.open_epic.bind(true),true)
+		_label("Epic Online Services uses a device ID for guest play. No Epic account needed.",15)
+	else:
+		_label("LAN build   ·   Epic room codes are unavailable",16,HUD.GOLD,true)
+	_label("Join a room",20,HUD.PAPER,true)
 	var row := _row()
+	var field := LineEdit.new()
+	field.name = "Invite"
+	field.placeholder_text = "Room code or LAN invite"
+	field.text = entry
+	field.max_length = 48
+	field.size_flags_horizontal = SIZE_EXPAND_FILL
+	field.add_theme_font_size_override("font_size",17)
+	field.add_theme_stylebox_override("normal",_box(Color("242936")))
+	field.text_submitted.connect(_join)
+	row.add_child(field)
+	_button("Join",func(): _join(field.text),true,row)
+	rows.add_child(HSeparator.new())
+	_label("Host on a local network",18,HUD.PAPER,true)
+	row = _row()
 	var list := OptionButton.new()
 	list.size_flags_horizontal = SIZE_EXPAND_FILL
 	list.add_theme_font_size_override("font_size",17)
@@ -131,21 +150,7 @@ func _setup(reason: String):
 		address = ips[0]
 	list.select(ips.find(address))
 	_button("Host",_host.bind(list,ips),true,row)
-	_label("Choose VPN for Tailscale or LAN for nearby friends." if ips.size()>1 else "Only this Mac is reachable. Connect to Wi-Fi or Tailscale and reopen Online.",15)
-	rows.add_child(HSeparator.new())
-	_label("Join a room",20,HUD.PAPER,true)
-	row = _row()
-	var field := LineEdit.new()
-	field.placeholder_text = "Paste your host's invite"
-	field.text = entry
-	field.max_length = 48
-	field.size_flags_horizontal = SIZE_EXPAND_FILL
-	field.add_theme_font_size_override("font_size",17)
-	field.add_theme_stylebox_override("normal",_box(Color("242936")))
-	field.text_submitted.connect(_join)
-	row.add_child(field)
-	_button("Join",func(): _join(field.text),true,row)
-	rows.add_child(HSeparator.new())
+	_label("LAN for shared Wi-Fi   ·   VPN for a private network",15)
 	_button("Back to title",hide)
 
 func _join(code: String):
@@ -160,10 +165,10 @@ func _lobby():
 	_label("Lobby",36,HUD.PAPER,true)
 	if net.hosting:
 		var row := _row()
-		_label(net.invite,21,HUD.GOLD,true,row)
-		var copy := _button("Copy invite",_copy_invite,false,row)
+		_label(net.invite,28 if net.epic else 21,HUD.GOLD,true,row)
+		var copy := _button("Copy code" if net.epic else "Copy invite",_copy_invite,false,row)
 		copy.pressed.connect(func(): copy.text = "Copied")
-		_label("Send this invite privately to your friends.",16)
+		_label("Friends enter this code under Join a room." if net.epic else "Send this invite privately to your friends.",16)
 	rows.add_child(HSeparator.new())
 	for i in Session.MAX_DRIVERS:
 		var t = game.trucks[i]

@@ -76,7 +76,9 @@ func receive(game, data: PackedFloat32Array):
 		if reset or game.mode!=game.Mode.FIGHT or (local and enabled):
 			_pose(t,k,1.)
 		if local:
-			prediction.correct(t,data,k,states+(game.online.slot-1)*Prediction.FIELDS,previous,facing,reset and not first,enabled)
+			var start: int = states+(game.online.slot-1)*Prediction.FIELDS
+			game.online.measure(int(data[start]))
+			prediction.correct(t,data,k,start,previous,facing,reset and not first,enabled)
 		if reset or game.mode!=game.Mode.FIGHT:
 			t.last_track.fill(Vector2.INF)
 	for i in game.weapons.pads.size():

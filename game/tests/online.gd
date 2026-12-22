@@ -1,7 +1,6 @@
 extends SceneTree
 
 # Three complete game scenes with independent ENet sockets on loopback.
-const Session = preload("res://online.gd")
 const DT := 1./60
 var games := []
 var failed := false
@@ -27,6 +26,7 @@ func play(count: int):
 			await process_frame
 
 func _initialize():
+	var Session = load("res://online.gd")
 	await process_frame
 	seed(55)
 	for i in 3:
@@ -55,16 +55,16 @@ func _initialize():
 	a.online.join("127.0.0.1/000000")
 	pump()
 	check(not a.online.socket and h.guests.is_empty(),"Wrong room code is rejected")
-	var field = a.room.find_children("*","LineEdit",true,false)[-1]
+	var field = a.room.find_child("Invite",true,false)
 	field.text = h.invite
 	for button in a.room.find_children("*","Button",true,false):
 		if button.text=="Join":
 			button.pressed.emit()
 	pump()
-	b.room.find_children("*","LineEdit",true,false)[-1].text_submitted.emit(h.invite)
+	b.room.find_child("Invite",true,false).text_submitted.emit(h.invite)
 	pump()
 	check(a.online.slot==1 and b.online.slot==2 and a.online.roster==7 and b.online.roster==7,"Host assigns distinct trucks")
-	var extra := Session.new()
+	var extra = Session.new()
 	extra.join(h.invite)
 	for i in 8:
 		h.poll()

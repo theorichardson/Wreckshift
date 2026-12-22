@@ -373,7 +373,7 @@ func _physics_process(dt: float):
 		if not online.hosting:
 			online.send_controls(controls.drive[0],controls.fire[0])
 			frames.step(self,dt)
-			online.socket.flush()
+			online.flush()
 			return
 		online.drive[0] = controls.drive[0]
 		online.firing[0] = controls.fire[0]
@@ -415,7 +415,7 @@ func _physics_process(dt: float):
 		_send_in -= dt
 		if _send_in<=0 or mode!=Mode.FIGHT:
 			online.send_frame(frames.pack(self),mode!=Mode.FIGHT)
-			online.socket.flush()
+			online.flush()
 			_send_in = 1./Frames.RATE
 
 func _bot(t: Truck, dt: float):

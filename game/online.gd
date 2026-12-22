@@ -1,6 +1,6 @@
 extends RefCounted
 
-# One ENet connection per guest. Channel 0 carries reliable room changes
+# LAN uses ENet and room codes use Epic P2P. Channel 0 carries reliable room changes
 # and flip requests. Channel 1 carries replaceable, sequenced state.
 signal changed
 signal closed(reason: String)
@@ -16,6 +16,10 @@ const RELIABLE := ENetPacketPeer.FLAG_RELIABLE
 const STALE_MS := 300
 const CONNECT_MS := 9000
 
+const Epic = preload("res://epic_room.gd")
+var epic: Epic
+var latency_ms := -1
+var _sent_at := {}
 var socket: ENetConnection
 var server: ENetPacketPeer
 var guests := {} # peer -> truck slot, assigned here, never by a guest
@@ -50,8 +54,41 @@ static func network_label(ip: String) -> String:
 		return "This Mac"
 	return ""
 
+func racing_now() -> bool:
+	return phase==Phase.RACING
+
+func open_epic(create: bool, code := ""):
+	if phase!=Phase.OFF:
+		return
+	var attempt := Epic.new()
+	epic = attempt
+	hosting = create
+	phase = Phase.CONNECTING
+	_deadline = Time.get_ticks_msec()+40000
+	changed.emit()
+	var error := await attempt.open(create,code)
+	if epic!=attempt:
+		return
+	if not error.is_empty():
+		close(error)
+		return
+	invite = attempt.code.left(4)+"-"+attempt.code.right(4)
+	if hosting:
+		phase = Phase.LOBBY
+		changed.emit()
+
+func _send(dest, channel: int, bytes: PackedByteArray, flags: int):
+	if epic:
+		epic.send(dest,channel,bytes)
+	else:
+		dest.send(channel,bytes,flags)
+
+func flush():
+	if socket:
+		socket.flush()
+
 func host(ip: String):
-	if socket or network_label(ip).is_empty():
+	if phase!=Phase.OFF or network_label(ip).is_empty():
 		return
 	socket = ENetConnection.new()
 	# Bind only to the address selected by the host.
@@ -66,7 +103,10 @@ func host(ip: String):
 	changed.emit()
 
 func join(code: String):
-	if socket:
+	if phase!=Phase.OFF:
+		return
+	if not code.contains("/"):
+		open_epic(false,code)
 		return
 	var parts := code.strip_edges().split("/")
 	if parts.size()!=2 or network_label(parts[0]).is_empty() or parts[1].length()!=6 or not parts[1].is_valid_int():
@@ -106,8 +146,8 @@ func lobby():
 func _sync_room():
 	for peer in guests:
 		var data := PackedInt32Array([phase,guests[peer],roster,int(yard),round_id])
-		peer.send(0,data.to_byte_array(),RELIABLE)
-	socket.flush()
+		_send(peer,0,data.to_byte_array(),RELIABLE)
+	flush()
 	changed.emit()
 
 func _accept(peer: ENetPacketPeer, token: int):
@@ -118,34 +158,41 @@ func _accept(peer: ENetPacketPeer, token: int):
 	elif guests.size()>=MAX_DRIVERS-1:
 		peer.peer_disconnect(Reject.FULL)
 	else:
-		var index := 2 if has_driver(1) else 1
-		guests[peer] = index
-		roster |= 1<<index
-		_sync_room()
+		_seat(peer)
+
+func _seat(peer):
+	var index := 2 if has_driver(1) else 1
+	guests[peer] = index
+	roster |= 1<<index
+	_sync_room()
 
 func _clear_input():
 	sequence = 0
+	_sent_at.clear()
+	latency_ms = -1
 	ack.fill(0)
 	drive.fill(Vector2.ZERO)
 	firing.fill(false)
 	_last_input.fill(0)
 
 func send_controls(axes: Vector2, fire: bool):
-	if server and phase==Phase.RACING:
+	if not hosting and (server or epic) and phase==Phase.RACING:
 		sequence += 1
-		server.send(1,PackedFloat32Array([round_id,axes.x,axes.y,int(fire),sequence]).to_byte_array(),0)
+		_sent_at[sequence] = Time.get_ticks_msec()
+		_sent_at.erase(sequence-180)
+		_send(1 if epic else server,1,PackedFloat32Array([round_id,axes.x,axes.y,int(fire),sequence]).to_byte_array(),0)
 
 func request_flip():
-	if server and phase==Phase.RACING:
-		server.send(0,PackedInt32Array([round_id]).to_byte_array(),RELIABLE)
+	if not hosting and (server or epic) and phase==Phase.RACING:
+		_send(1 if epic else server,0,PackedInt32Array([round_id]).to_byte_array(),RELIABLE)
 
 func send_frame(frame: PackedFloat32Array, final: bool):
 	var packet := frame.to_byte_array()
 	for peer in guests:
 		# Order the result with the reliable start and lobby transitions.
-		peer.send(0 if final else 1,packet,RELIABLE if final else ENetPacketPeer.FLAG_UNRELIABLE_FRAGMENT)
+		_send(peer,0 if final else 1,packet,RELIABLE if final else ENetPacketPeer.FLAG_UNRELIABLE_FRAGMENT)
 
-func _controls(peer: ENetPacketPeer, channel: int, data: PackedByteArray):
+func _controls(peer, channel: int, data: PackedByteArray):
 	if not guests.has(peer) or phase!=Phase.RACING:
 		return
 	var index: int = guests[peer]
@@ -181,7 +228,7 @@ func _from_host(channel: int, data: PackedByteArray):
 		if frame[0]==round_id:
 			received_frame.emit(frame)
 
-func _lost(peer: ENetPacketPeer, reason: int):
+func _lost(peer, reason: int):
 	if hosting:
 		if guests.has(peer):
 			var index: int = guests[peer]
@@ -198,13 +245,30 @@ func _lost(peer: ENetPacketPeer, reason: int):
 		Reject.CLOSED: close("The host closed the room.")
 		_: close("Lost the host. Check the connection and join again.")
 
+func measure(confirmed: int):
+	if _sent_at.has(confirmed):
+		var sample: int = Time.get_ticks_msec()-_sent_at[confirmed]
+		latency_ms = sample if latency_ms<0 else roundi(lerpf(latency_ms,sample,.15))
+		_sent_at.erase(confirmed)
+
 func poll():
-	if not socket:
+	if not socket and not epic:
 		return
 	var now := Time.get_ticks_msec()
 	if phase==Phase.CONNECTING and now>_deadline:
-		close("No reply. Check the invite and your LAN or Tailscale connection.")
+		close("No reply. Check the invite and connection, then try again.")
 		return
+	if epic:
+		epic.poll(self)
+	else:
+		_poll_lan()
+	if hosting:
+		for index in guests.values():
+			if now-_last_input[index]>STALE_MS:
+				drive[index] = Vector2.ZERO
+				firing[index] = false
+
+func _poll_lan():
 	for i in 64:
 		var event := socket.service(0)
 		var peer: ENetPacketPeer = event[1]
@@ -227,13 +291,11 @@ func poll():
 					_controls(peer,event[3],data)
 				elif peer==server:
 					_from_host(event[3],data)
-	if hosting:
-		for index in guests.values():
-			if now-_last_input[index]>STALE_MS:
-				drive[index] = Vector2.ZERO
-				firing[index] = false
 
 func close(reason := ""):
+	if epic:
+		epic.close()
+		epic = null
 	if socket:
 		for peer in socket.get_peers():
 			peer.peer_disconnect_now(Reject.CLOSED)

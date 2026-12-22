@@ -5,3 +5,6 @@
 game/.godot/
 game/export_credentials.cfg
 dist/
+
+game/addons/epic-online-services-godot/
+game/eos_client.json

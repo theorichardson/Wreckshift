@@ -354,7 +354,7 @@ func _online_score():
 		y += 26
 	if game.player.lives<=0:
 		_text("Eliminated   ·   Watching "+game.camera_driver().callsign.capitalize(),size.x*.5,37,18,PAPER,true,.5,4)
-	var status := "Hosting" if game.online.hosting else "%d ms"%game.online.server.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)
+	var status := "Hosting" if game.online.hosting else ("%d ms"%game.online.latency_ms if game.online.latency_ms>=0 else "Joining…")
 	draw_rect(Rect2(size.x-228,15,208,36),Color("10141dd9"))
 	_text(status+"    ·    Esc   Menu",size.x-32,37,16,PAPER,true,1,4)
 

@@ -1,8 +1,26 @@
 # Wreckshift Online · Mac playtest
 
-Open **Wreckshift Online.app** and press **O**. Use [the playtest guide](PLAYTEST.txt) to connect two or three Macs on the same network or across the internet using Tailscale. Give friends the zip in `dist/`. This build has a separate bundle ID and keeps the solo and couch modes below.
+Press **O** in **Wreckshift Online.app**. A configured build offers **Create online room** and a short code. The LAN build uses local network invites. All players need 0.11.0. See [the playtest guide](PLAYTEST.txt).
 
-The host runs the five-truck simulation and sends snapshots at 30 Hz. Guests send controls and display the host’s results. Guests may feel steering delay on slow connections. Loose debris, small dents and effects can differ. Use a trusted private network. The room code checks the invite and does not encrypt traffic.
+The host simulates five trucks and sends 30 snapshots per second. Each guest predicts their own driving, then replays unacknowledged inputs after host updates. Prediction stops after 250 ms without acknowledgements. Damage, other trucks, weapons, wrecks and rollovers stay under host control. The guest's ms reading measures input to host acknowledgement. Visible corrections can occur during crashes. LAN traffic is unencrypted.
+
+## Epic setup for developers
+
+Run `./setup-epic` before opening the project. It downloads the pinned [EOSG Mac plugin](https://github.com/3ddelano/epic-online-services-godot/releases/tag/3.1.0), checks its digest and puts it under the ignored `game/addons/` directory. The required autoloads are already configured. The [Epic developer portal](https://dev.epicgames.com/portal/) needs a Wreckshift product, sandbox, deployment and an **untrusted player client** with lobby and P2P permissions. See [Epic's client policy guide](https://dev.epicgames.com/docs/epic-online-services/eos-fundamentals/client-and-client-policy/client-policy-guide).
+
+Store the five game client values in the ignored file `game/eos_client.json`. This file ships inside the app and its contents can be extracted. Never put a trusted server credential, personal password or admin token in it.
+
+```json
+{
+  "product_id": "",
+  "sandbox_id": "",
+  "deployment_id": "",
+  "client_id": "",
+  "client_secret": ""
+}
+```
+
+With the client configured, run `"$GODOT" --headless --path game --script res://tests/epic.gd -- --live` to sign in with Device ID, create a real test lobby and close it. Test joining from a second Mac with a distinct device ID. Test a rematch and guest disconnect, then close the room. The normal test suite makes no live Epic requests.
 
 ## Local modes
 
@@ -78,10 +96,11 @@ Mud tracks last until restart. Each grounded tire prints its tread into the surf
 Open `game/project.godot` in Godot 4.8. For the commands below, run from the repository root with the Godot 4.8 editor at `.tools/Godot.app` and the matching macOS export template at `.tools/macos.zip`. Both are local dependencies excluded from Git.
 
 ```sh
+./setup-epic
 GODOT=.tools/Godot.app/Contents/MacOS/Godot
 "$GODOT" --path game --headless --import
 "$GODOT" --path game
-for test in drive impacts mud stance ram two_player lives controllers arenas online; do
+for test in drive impacts mud stance ram two_player lives controllers arenas online prediction epic; do
     "$GODOT" --path game --headless --fixed-fps 60 --script "res://tests/$test.gd"
 done
 "$GODOT" --path game --fixed-fps 60 --disable-vsync --script res://tests/charge.gd

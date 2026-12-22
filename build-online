@@ -1,10 +1,17 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+./setup-epic
 godot=.tools/Godot.app/Contents/MacOS/Godot
 app="Wreckshift Online.app"
 "$godot" --path game --headless --import
 "$godot" --path game --headless --export-release macOS "../$app"
+# Seal nested code from the inside out. Godot's built-in ad hoc signer
+# treats the bundled EOS framework as a plain resource on this export.
+framework="$app/Contents/Frameworks/libeosg.macos.template_release.framework"
+codesign --force --sign - "$framework/libEOSSDK-Mac-Shipping.dylib"
+codesign --force --sign - "$framework"
+codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 lipo "$app/Contents/MacOS/Wreckshift Online" -verify_arch arm64 x86_64
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
@@ -12,9 +19,14 @@ mkdir -p dist
 stage=$(mktemp -d "dist/online.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 folder="Wreckshift Online $version"
+if [ ! -f game/eos_client.json ]; then
+    folder="$folder LAN"
+    echo "No EOS game client configured. Building the private network version only."
+fi
 mkdir "$stage/$folder"
 ditto "$app" "$stage/$folder/$app"
 cp PLAYTEST.txt "$stage/$folder/"
+cp game/addons/epic-online-services-godot/LICENSE.md "$stage/$folder/EOSG-LICENSE.md"
 ditto -c -k --sequesterRsrc --keepParent "$stage/$folder" "$stage/package.zip"
 mv "$stage/package.zip" "dist/$folder.zip"
 echo "Ready to share: dist/$folder.zip"
