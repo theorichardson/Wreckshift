@@ -23,6 +23,7 @@ func _initialize():
 		g.online.phase = g.online.Phase.RACING
 		g.online.slot = i
 		g.online.roster = 3
+		g.online.map_id = g.Arena.Map.BOWL # Keep the drift path clear of jumps.
 		games.append(g)
 	var host = games[0]
 	var guest = games[1]
@@ -42,10 +43,11 @@ func _initialize():
 				var i := step-24
 				host.elapsed += DT
 				host.online.ack[1] = maxi(0,step+1-ticks/2)
-				driver.drive(DT,1.,1. if i>=ticks/2 else 0.)
+				driver.drive(DT,1.,1. if i>=ticks/2 else 0.,phase==1 and i>=ticks/2)
 				if (step+phase)%2==0:
 					queue.append([step+ticks-ticks/2,host.frames.pack(host)])
 				guest.controls.drive[0] = Vector2(1 if i>=0 else 0,1)
+				guest.controls.handbrake[0] = phase==1 and i>=0
 				guest.online.sequence = step+1
 				while not queue.is_empty() and queue.front()[0]<=step:
 					guest.frames.receive(guest,queue.pop_front()[1])
@@ -55,6 +57,8 @@ func _initialize():
 				if i>=0:
 					path_error = maxf(path_error,driver.point.distance_to(guest.player.point))
 			check(delay==0 and path_error<2., "Steering response %d ms with %d ms RTT, phase %d, max separation %.2f m"%[roundi(delay*DT*1000),roundi(ticks*DT*1000),phase,path_error])
+			if phase==1:
+				check(guest.player.slip<-.5 and not guest.fx.clouds.is_empty(),"Handbrake stays engaged through input replay")
 			await process_frame
 	for i in 40:
 		guest.online.sequence += 1

@@ -64,7 +64,7 @@ func _initialize():
 	for part in a.body.get_children():
 		intact = intact and part.visible and part.material_override==a.finish
 	for i in 4:
-		intact = intact and a.wheels[i].visible and a.shocks[i].visible and not a.debris_body.get_child(i+a.SHELL.size()).disabled
+		intact = intact and a.wheels[i].visible and a.shocks[i].visible and not a.debris_body.get_child(i+a.first_tire).disabled
 	check(intact and a.debris_body.collision_layer==4,"Panels, guards, wheels and suspension restored")
 	var clear := true
 	for t in [a,b,bot]:

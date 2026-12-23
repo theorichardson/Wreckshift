@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode ambient_light_disabled;
 uniform sampler2D impressions : filter_linear, repeat_disable;
 uniform float run;
+uniform bool dustworks;
 varying vec2 pos;
 varying vec3 clay;
 varying float gloss;
@@ -69,6 +70,17 @@ void fragment(){
 			|| (v.x<12. && (abs(line-.56)<.25 || (line<.3 && fract(v.x*.58)<.42)))
 			|| (v.x<run && abs(v.y-22.)<.14 && fract(v.x*.15)<.67);
 		earth*=vec3(.91,.96,1.03);
+	}
+	if(dustworks){
+		// Mirrored skid circles and broken lines across the long straights.
+		vec2 v=abs(pos)+.23*(tuft-.5);
+		vec2 ring=vec2(v.x-38.,pos.y);
+		float d=length(ring);
+		mark=abs(worn-32.)<.16 || abs(d-11.)<.16 ||
+			(abs(d-12.)<.48 && fract(atan(ring.y,ring.x)*5.093)<.52) ||
+			(abs(v.y-23.)<.24 && v.x<run && fract(v.x*.19)<.60) ||
+			(v.x<3. && abs(v.y-6.+v.x*.66)<.48);
+		earth*=vec3(1.14,1.04,.87);
 	}
 	if(mark && n+grit*.31>.555) earth=mix(earth,vec3(.95,.795,.603),.53*(1.-wet));
 	// Pools reflect blue skylight and broken strips of the sunset.

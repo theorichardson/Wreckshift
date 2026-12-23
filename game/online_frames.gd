@@ -6,8 +6,8 @@ extends RefCounted
 const Prediction = preload("res://prediction.gd")
 var prediction := Prediction.new()
 const RATE := 30.
-const HEADER := 5
-const TRUCK := 31
+const HEADER := 6
+const TRUCK := 34
 const SHOT := 6
 const INVERTED := 1
 const POWERED := 2
@@ -24,7 +24,7 @@ var continuous_since := {}
 var projectiles := {}
 
 func pack(game) -> PackedFloat32Array:
-	var data := PackedFloat32Array([game.online.round_id,game.elapsed,game.mode,game.alive,game.weapons.shots.size()])
+	var data := PackedFloat32Array([game.online.round_id,game.elapsed,game.mode,game.alive,game.weapons.shots.size(),game.arena.broken])
 	for t in game.trucks:
 		var q: Quaternion = t.quaternion
 		var cab: Quaternion = t.body.quaternion
@@ -38,7 +38,7 @@ func pack(game) -> PackedFloat32Array:
 			cab.x,cab.y,cab.z,cab.w,t.point.x,t.point.y,t.heading,
 			t.wheels[0].position.y,t.wheels[1].position.y,t.wheels[2].position.y,t.wheels[3].position.y,
 			t.steering,t.spin,t.speed,t.wheel_speed,t.hp,t.lives,t.respawn_time,
-			t.ammo,t.kos,flags,missing,t.flash,t.hull.high]))
+			t.ammo,t.kos,flags,missing,t.flash,t.hull.high,t.slip,t.cooldown,t.active]))
 	for i in [1,2]:
 		data.append_array(Prediction.pack(game.trucks[i],game.online.ack[i]))
 	for pad in game.weapons.pads:
@@ -105,6 +105,10 @@ func receive(game, data: PackedFloat32Array):
 		var pad = game.weapons.pads[i]
 		pad.timer = data[pads+i]
 		pad.display.visible = pad.timer<=0
+	for i in game.arena.barrels.size():
+		var bit: int = 1<<i
+		if int(data[5]) & bit and not (game.arena.broken & bit):
+			game.arena.break_barrel(i,game.fx,Vector2.ZERO)
 	_shots(game,shots)
 
 func _status(game,t,k: int):
@@ -120,7 +124,10 @@ func _status(game,t,k: int):
 	if hp<t.hp and not destroyed:
 		var strength := clampf(sqrt(t.hp-hp)*2.6,3.,20.)
 		game.crash(t.body.global_position+Vector3.UP*3,strength,"metal")
-	if t==game.player and target[k+25]>t.ammo:
+	var repaired: bool = t.hp>0 and hp>t.hp
+	if repaired:
+		game.repaired(t,hp-t.hp)
+	if t==game.player and (target[k+25]>t.ammo or repaired):
 		game.audio.effect("pickup")
 	t.speed = target[k+20]
 	t.wheel_speed = target[k+21]
@@ -133,12 +140,19 @@ func _status(game,t,k: int):
 	t.powered = bool(flags & POWERED)
 	t.weapon = game.weapons.ROCKET if flags & ROCKET else game.weapons.GUN
 	t.flash = target[k+29]
+	t.cooldown = target[k+32]
+	if t.active<=0 and target[k+33]>0:
+		t.pulse_center = Vector3(target[k],target[k+1]+2.,target[k+2])
+	t.active = target[k+33]
 	t.hull.shell.high = target[k+30]
 	t.hull.tires.high = target[k+30]
 	t.finish.set_shader_parameter("damage",1.-hp/100.)
 	for part in t.body.get_children():
-		if part.visible and missing & (1<<part.get_index()):
+		var lost: int = missing & (1<<part.get_index())
+		if part.visible and lost:
 			game.detach(part,t.motion(),false)
+		elif not lost and not part.visible and hp>0:
+			t.restore_panel(part)
 	if destroyed:
 		for i in 4:
 			game.detach(t.wheels[i],t.motion(),true)
@@ -171,6 +185,7 @@ func _pose(t,k: int,a: PackedFloat32Array,b: PackedFloat32Array,w: float):
 	t.suspension.heave = 0
 	for i in 4:
 		t.suspension.wheel_y[i] = lerpf(a[k+14+i],b[k+14+i],blend)
+	t.slip = lerpf(a[k+31],b[k+31],blend)
 	t.steering = lerpf(a[k+18],b[k+18],blend)
 	t.spin = lerp_angle(a[k+19],b[k+19],w)
 	t._pose_wheels()
@@ -210,7 +225,7 @@ func step(game,dt: float):
 	game.fx.step(dt)
 	game.weapons.step(dt,false)
 	if game.mode==game.Mode.FIGHT and prediction.active:
-		prediction.step(game.player,game.online.sequence,game.controls.drive[0])
+		prediction.step(game.player,game.online.sequence,game.controls.drive[0],game.controls.handbrake[0])
 		if not prediction.stalled:
 			game._trail(game.player)
 	if samples.size()<2 or game.mode!=game.Mode.FIGHT:

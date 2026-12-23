@@ -4,7 +4,7 @@ extends RefCounted
 # game client here, never a server policy, account password or admin token.
 const CONFIG := "res://eos_client.json"
 const ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-const PREFIX := "WreckshiftV2"
+const PREFIX := "WreckshiftV4"
 const SIZE := 8
 var lobby: HLobby
 var peer: EOSGMultiplayerPeer
@@ -22,7 +22,7 @@ static func credentials() -> HCredentials:
 		return null
 	var c := HCredentials.new()
 	c.product_name = "Wreckshift"
-	c.product_version = "0.11.1"
+	c.product_version = "0.14.0"
 	for key in ["product_id","sandbox_id","deployment_id","client_id","client_secret"]:
 		if not data.get(key) is String or data[key].strip_edges().is_empty():
 			return null

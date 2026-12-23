@@ -27,7 +27,7 @@ func _initialize():
 		g.online.phase = g.online.Phase.RACING
 		g.online.slot = slot
 		g.online.roster = 3
-		g.online.yard = true
+		g.online.map_id = g.Arena.Map.SWITCHYARD
 		g.online.round_id = 1
 		g._room_changed()
 		g.arena.ramps.clear()
@@ -40,7 +40,7 @@ func _initialize():
 		games.append(g)
 	var host = games[0]
 	var guest = games[1]
-	var gas: float = SPEED/host.player.TOP
+	var gas: float = SPEED/host.player.top_speed
 	var queue := []
 	var error := Vector3.ZERO
 	var worst := Vector3.ZERO

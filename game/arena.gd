@@ -8,9 +8,10 @@ const CYAN := "4b978f"
 const GOLD := "e6a545"
 const BONE := "ffebc5"
 const STEEL := "4c5664"
-# A stadium adds eight flat wall panels between the two half-bowls.
+enum Map { BOWL, SWITCHYARD, DUSTWORKS }
+const TITLES := ["Cinder Bowl","Switchyard","Dustworks"]
 const PANEL := 5.66
-const RUN := PANEL*4.
+const HALF_PANELS := [0,4,9]
 const RAMP_BASE := 7.
 const RAMP_TOP := 2.3
 const RAMP_HEIGHT := 2.38
@@ -27,6 +28,12 @@ const YARD_SOLO := [
 const YARD_SHARED := [
 	[Vector2(-6,24),0.], [Vector2(6,24),0.], [Vector2(30,0),-2.18],
 	[Vector2(-30,0),2.18], [Vector2(0,-24),PI]]
+const DUST_SOLO := [
+	[Vector2(0,25),0.], [Vector2(-48,0),1.96], [Vector2(48,0),-1.96],
+	[Vector2(-9,-25),2.86], [Vector2(9,-25),-2.86]]
+const DUST_SHARED := [
+	[Vector2(-6,25),0.], [Vector2(6,25),0.], [Vector2(48,0),-1.96],
+	[Vector2(-48,0),1.96], [Vector2(0,-25),PI]]
 const BOWL_PADS := [Vector2(-4,12),Vector2(4,12),Vector2(4,-12),Vector2(-4,-12),
 	Vector2(12,4),Vector2(-12,4),Vector2(-12,-4),Vector2(12,-4),
 	Vector2(0,27),Vector2(27,0),Vector2(0,-27),Vector2(-27,0)]
@@ -34,9 +41,21 @@ const YARD_PADS := [Vector2(-6,11),Vector2(6,11),Vector2(6,-11),Vector2(-6,-11),
 	Vector2(-19,0),Vector2(19,0),Vector2(-34,15),Vector2(34,15),
 	Vector2(34,-15),Vector2(-34,-15),Vector2(-51,0),Vector2(51,0),
 	Vector2(-21,26),Vector2(21,26),Vector2(21,-26),Vector2(-21,-26)]
+const DUST_PADS := [Vector2(-5,12),Vector2(5,12),Vector2(5,-12),Vector2(-5,-12),
+	Vector2(-18,0),Vector2(18,0),Vector2(38,18),Vector2(-38,18),
+	Vector2(-38,-18),Vector2(38,-18),Vector2(-55,0),Vector2(55,0),
+	Vector2(70,15),Vector2(-70,15),Vector2(-70,-15),Vector2(70,-15),
+	Vector2(-22,24),Vector2(22,24),Vector2(22,-24),Vector2(-22,-24)]
+const REPAIRS := [
+	[Vector2(-20,0),Vector2(20,0)],
+	[Vector2(-30,9),Vector2(30,-9)],
+	[Vector2(-28,0),Vector2(28,0),Vector2(-75,0),Vector2(75,0)]]
+var map_id := Map.BOWL
 var run := 0.
 var title: String:
-	get: return "Switchyard" if run else "Cinder Bowl"
+	get: return TITLES[map_id]
+var barrels: Array[Node3D] = []
+var broken := 0
 var ramps: Array[Vector2] = []
 var starts: Array[Vector2] = []
 var wrecks: Array[CollisionShape3D] = []
@@ -110,7 +129,7 @@ func signboard(p: Vector3, rot: Basis, words: String, col: String, size: float, 
 	text.transform = Transform3D(rot,p)
 	parent.add_child(text)
 
-func build(large := false):
+func build(id := Map.BOWL):
 	font.font_names = ["Impact","Arial Black","DejaVu Sans"]
 	font.font_weight = 900
 	font.font_italic = true
@@ -119,7 +138,7 @@ func build(large := false):
 	drum.bottom_radius = .5
 	drum.radial_segments = 12
 	drum.rings = 0
-	set_layout(large)
+	set_layout(id)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("d99b83")
@@ -135,30 +154,36 @@ func build(large := false):
 	sun.light_color = Color("ffe1b8")
 	sun.light_energy = 1.25
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 110
+	sun.directional_shadow_max_distance = 145
 	sun.shadow_bias = .034
 	sun.shadow_normal_bias = 1.25
 
 func grid(shared: bool) -> Array:
-	if run:
+	if map_id==Map.DUSTWORKS:
+		return DUST_SHARED if shared else DUST_SOLO
+	if map_id==Map.SWITCHYARD:
 		return YARD_SHARED if shared else YARD_SOLO
 	return SHARED_GRID if shared else SOLO_GRID
 
 func pad_positions() -> Array:
-	return YARD_PADS if run else BOWL_PADS
+	return [BOWL_PADS,YARD_PADS,DUST_PADS][map_id]
 
 # Coordinates relative to the closest point on the stadium centerline.
 func radial(p: Vector2) -> Vector2:
 	return p-Vector2(clampf(p.x,-run,run),0)
 
-func set_layout(large: bool):
+func set_layout(id: int):
 	if scenery:
 		remove_child(scenery)
 		scenery.queue_free()
 		gates.clear()
 		ramps.clear()
 		starts.clear()
-	run = RUN if large else 0.
+	barrels.clear()
+	broken = 0
+	map_id = id
+	var panels: int = HALF_PANELS[id]
+	run = panels*PANEL
 	scenery = Node3D.new()
 	add_child(scenery)
 	rng.seed = 701
@@ -173,20 +198,31 @@ func set_layout(large: bool):
 	collider(shape,Transform3D(Basis.IDENTITY,ground.position))
 	ground.material_override.set_shader_parameter("impressions",ruts.texture)
 	ground.material_override.set_shader_parameter("run",run)
+	ground.material_override.set_shader_parameter("dustworks",id==Map.DUSTWORKS)
 	var panel := 0
 	for i in 40:
 		var rot := Basis(Vector3.UP,TAU*i/40)
-		if large and i%20==0:
-			for j in range(-4,5):
-				_section(panel,rot,rot*Vector3(-PANEL*j,0,0),abs(j)<4)
+		if panels and i%20==0:
+			for j in range(-panels,panels+1):
+				_section(panel,rot,rot*Vector3(-PANEL*j,0,0),abs(j)<panels)
 				panel += 1
 		else:
 			_section(panel,rot,Vector3.RIGHT*(-run if i<20 else run),false)
 			panel += 1
 	for i in 16:
 		var n := Vector2.UP.rotated((i+.5)*TAU/16)
-		starts.append(n*(29.5 if large else 28.)+Vector2.RIGHT*signf(n.x)*run)
-	if large:
+		starts.append(n*(29.5 if panels else 28.)+Vector2.RIGHT*signf(n.x)*run)
+	if id==Map.DUSTWORKS:
+		for side in [-1,1]:
+			ramps.append(Vector2(38*side,0))
+			for end in [-1,1]:
+				ramps.append(Vector2(18*side,13*end))
+				ramps.append(Vector2(57*side,13*end))
+				for x in [9,28,48,66]:
+					_barrel(Vector2(x*side,8*end))
+			for x in range(-42,43,14):
+				starts.append(Vector2(x,29*side))
+	elif id==Map.SWITCHYARD:
 		for side in [-1,1]:
 			ramps.append(Vector2(42*side,0))
 			for end in [-1,1]:
@@ -200,9 +236,37 @@ func set_layout(large: bool):
 		_ramp(center)
 	flush(scenery)
 
+func _barrel(p: Vector2):
+	var drum_body := Node3D.new()
+	drum_body.position = Vector3(p.x,1.,p.y)
+	scenery.add_child(drum_body)
+	barrels.append(drum_body)
+	prop(drum_body,Vector3.ZERO,Vector3(1.48,2.,1.48),"e96131",true)
+	for side in [-1,1]:
+		prop(drum_body,Vector3.UP*.91*side,Vector3(1.56,.13,1.56),INK,true)
+		prop(drum_body,Vector3.UP*.45*side,Vector3(1.52,.25,1.52),BONE,true)
+	prop(drum_body,Vector3.UP,Vector3(1.32,.04,1.32),STEEL,true)
+
+func hit_barrels(t, fx):
+	for i in barrels.size():
+		if broken & (1<<i):
+			continue
+		var p := barrels[i].position
+		var delta: Vector2 = Vector2(p.x,p.z)-t.point
+		if delta.length_squared()>25. or t.position.y>2.:
+			continue
+		if absf(delta.dot(t.front()))<3.35 and absf(delta.cross(t.front()))<2.95:
+			break_barrel(i,fx,t.motion())
+
+func break_barrel(i: int, fx, velocity: Vector2):
+	broken |= 1<<i
+	fx.toss_barrel(barrels[i],velocity)
+
 func _section(i: int, rot: Basis, offset: Vector3, straight: bool):
 	var tone: String = [RED,"753e40",INK,INK,CYAN,"3d646c",INK,INK][i%8]
-	if run:
+	if map_id==Map.DUSTWORKS:
+		tone = [RED,"9e4332",INK,INK,GOLD,"b76436",INK,INK][i%8]
+	elif run:
 		tone = [CYAN,"365869",INK,INK,GOLD,"b76436",INK,INK][i%8]
 	# Reinforced impact wall with a steel lip, seams, rivets and scuffed base.
 	for side in [-1,1]:
@@ -225,13 +289,13 @@ func _section(i: int, rot: Basis, offset: Vector3, straight: bool):
 	else:
 		var message: String = ["OVERDRIVE","AXLE  //  07","WRECKSHIFT","", "NITRO","FULL TILT","REDLINE",""][i%8]
 		if run and i%8==2:
-			message = "SWITCHYARD"
+			message = title.to_upper()
 		signboard(offset+rot*Vector3(0,1.09,-35.87),rot,message,INK if tone==CYAN else BONE,.835)
 	for h in [2.24,3.31]:
 		block(offset+rot*Vector3(0,h,-37.25),Vector3(5.91,.085,.085),STEEL,rot)
 	for x in [-2.87,0]:
 		block(offset+rot*Vector3(x,2.63,-37.25),Vector3(.129,2.3,.129),INK,rot)
-	var spacing := 7 if run else 5
+	var spacing: int = [5,7,10][map_id]
 	if i%spacing==0:
 		# Keep each floodlight and its gate together so they can leave
 		# the chase view without slicing through the tower or truck.

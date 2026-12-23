@@ -23,6 +23,7 @@ func place(t, p: Vector2, yaw := 0., speed := 0.):
 func _initialize():
 	seed(20)
 	game = load("res://main.tscn").instantiate()
+	game.map_id = game.Arena.Map.BOWL # Fixed coordinates use the circular track.
 	root.add_child(game)
 	await process_frame
 	game.set_physics_process(false)

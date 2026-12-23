@@ -8,3 +8,5 @@ dist/
 
 game/addons/epic-online-services-godot/
 game/eos_client.json
+
+__pycache__/

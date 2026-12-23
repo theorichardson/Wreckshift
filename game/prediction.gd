@@ -5,7 +5,7 @@ extends RefCounted
 const DT := 1./60
 const LIMIT := 21 # Allow 350 ms for a burst of late acknowledgements.
 const FIELDS := 20
-var history: Array[Vector2] = []
+var history: Array[Vector3] = [] # steer, throttle, handbrake
 var latest := 0
 var active := true
 var offset := Vector2.ZERO
@@ -22,8 +22,8 @@ static func pack(t, ack: int) -> PackedFloat32Array:
 		t.lift_angle,t.lift_rate,t.acceleration,s.heave,s.pitch,s.roll,s.contacts,
 		s.velocity.x,s.velocity.y,s.velocity.z,s.previous[0],s.previous[1],s.previous[2],s.previous[3]])
 
-func _advance(t, axes: Vector2, intermediate := false):
-	t.drive(DT,axes.y,axes.x,true,intermediate)
+func _advance(t, command: Vector3, intermediate := false):
+	t.drive(DT,command.y,command.x,command.z>0,true,intermediate)
 	t.game.contacts.wall(t.game,t,0,true)
 
 # Remove the presentation offset before the next simulation tick. Neither
@@ -33,18 +33,19 @@ func _shift(t, delta: Vector2, angle: float):
 	t.heading += angle
 	t.basis = Basis(Vector3.UP,-angle)*t.basis
 
-func step(t, seq: int, axes: Vector2):
+func step(t, seq: int, axes: Vector2, handbrake: bool):
 	latest = seq
 	if not active:
 		return
-	history.append(axes)
+	var command := Vector3(axes.x,axes.y,int(handbrake))
+	history.append(command)
 	if history.size()>LIMIT:
 		history.pop_front()
 	stalled = latest-last_progress>LIMIT
 	if stalled:
 		return
 	_shift(t,-offset,-yaw)
-	_advance(t,axes)
+	_advance(t,command)
 	# Filter the rate of correction, not the steering or throttle. A burst
 	# of acknowledgements shouldn't move the chase camera back and forth.
 	# Critically damped spring with a faster response for large impacts.

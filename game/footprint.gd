@@ -70,7 +70,7 @@ func update(t):
 		shell.box(frame.global_transform,frame.get_aabb())
 		shell.finish()
 		return
-	for bounds in t.SHELL:
+	for bounds in t.shell:
 		shell.box(t.body.global_transform,bounds)
 	for part in t.guards:
 		if part.visible:

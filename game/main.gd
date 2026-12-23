@@ -1,5 +1,6 @@
 extends Node
 
+const Garage = preload("res://garage.gd")
 const Truck = preload("res://truck.gd")
 const Arena = preload("res://arena.gd")
 const Arsenal = preload("res://weapons.gd")
@@ -8,8 +9,12 @@ enum Mode { READY, FIGHT, PAUSED, WIN, LOSS }
 
 # Keep the chosen arena and mode across rematches.
 static var two_player := OS.get_cmdline_user_args().has("--two-player")
-static var large_map := OS.get_cmdline_user_args().has("--switchyard")
+static var map_id := Arena.Map.BOWL if OS.get_cmdline_user_args().has("--bowl") else (
+	Arena.Map.SWITCHYARD if OS.get_cmdline_user_args().has("--switchyard") else Arena.Map.DUSTWORKS)
 static var unlimited_lives := true
+static var local_cars := [Garage.Car.OUTLAW,Garage.Car.OUTLAW]
+var in_lobby: bool:
+	get: return online.phase==Session.Phase.LOBBY
 
 var endless: bool:
 	get: return not racing and two_player and unlimited_lives
@@ -22,6 +27,7 @@ var frames := Frames.new()
 var racing: bool:
 	get: return online.phase==Session.Phase.RACING
 var _playing_round := 0
+var _previewing := false
 var _send_in := 0.
 var _focused := true
 
@@ -32,6 +38,7 @@ var camera := Camera3D.new()
 var viewport := SubViewport.new()
 var screen := TextureRect.new()
 var hud := Overlay.new()
+var menu := preload("res://match_menu.gd").new()
 var audio := preload("res://sounds.gd").new()
 var fx := preload("res://effects.gd").new()
 var weapons := Arsenal.new()
@@ -57,6 +64,7 @@ var result := Mode.READY
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	controls.sync(Input.get_connected_joypads(),two_player)
+	controls.enter_setup(two_player)
 	Input.joy_connection_changed.connect(_pad_changed)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	viewport.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -69,32 +77,36 @@ func _ready():
 	get_viewport().size_changed.connect(_resize)
 	add_child(audio)
 	_build_field()
+	menu.game = self
 	hud.game = self
 	add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	room.game = self
 	add_child(room)
+	room.hidden.connect(func(): controls.enter_setup(two_player))
 	online.changed.connect(_room_changed)
 	online.closed.connect(_room_closed)
 	online.received_frame.connect(_receive_frame)
 	online.flip.connect(_flip)
+	online.ultimate.connect(_ultimate)
 
 func _build_field():
 	viewport.add_child(arena)
-	arena.build(large_map)
+	arena.build(map_id)
 	arena.add_child(camera)
 	arena.add_child(fx)
 	fx.arena = arena
 	fx.debris_hit.connect(_debris_hit)
 	arena.add_child(weapons)
 	weapons.build(self)
-	_spawn("BRAWLER","ec8053")
-	_spawn("VIPER","54c1ac")
-	_spawn("RELAY","e6bb64")
-	_spawn("HAVOC","bd739a")
-	_spawn("HEX","88b1d2")
-	player = trucks[online.slot] if racing else trucks[0]
-	player2 = trucks[1] if two_player and not racing else null
+	var picks := online.cars if racing or in_lobby else local_cars
+	_spawn("BRAWLER","ec8053",picks[0])
+	_spawn("VIPER","54c1ac",picks[1])
+	_spawn("RELAY","e6bb64",picks[2] if picks.size()>2 else Garage.Car.BASTION)
+	_spawn("HAVOC","bd739a",Garage.Car.STRIKER)
+	_spawn("HEX","88b1d2",Garage.Car.OUTLAW)
+	player = trucks[online.slot] if racing or in_lobby else trucks[0]
+	player2 = trucks[1] if two_player and not racing and not in_lobby else null
 	focus = player.point
 	camera_yaw = player.heading
 	_configure_view()
@@ -125,7 +137,7 @@ func _room_changed():
 	if racing:
 		if _playing_round!=online.round_id:
 			_playing_round = online.round_id
-			large_map = online.yard
+			map_id = online.map_id
 			mode = Mode.FIGHT
 			controls.sync(Input.get_connected_joypads(),false)
 			_new_field()
@@ -135,13 +147,24 @@ func _room_changed():
 			_check_result()
 	else:
 		mode = Mode.READY
+		if in_lobby:
+			if not _previewing or _playing_round or map_id!=online.map_id:
+				_playing_round = 0
+				map_id = online.map_id
+				_previewing = true
+				_new_field()
+			else:
+				for i in Session.MAX_DRIVERS:
+					_swap_car(i,online.cars[i])
 		room.refresh()
 
 func _room_closed(reason: String):
 	mode = Mode.READY
-	if _playing_round:
+	if _playing_round or _previewing:
+		_previewing = false
 		_playing_round = 0
 		_new_field()
+	menu.focus_default()
 	room.refresh(reason)
 
 func _receive_frame(data: PackedFloat32Array):
@@ -181,12 +204,40 @@ func _configure_view():
 	_resize()
 	_follow(0)
 
-func _spawn(callsign: String, tint: String):
-	var start = arena.grid(two_player and not racing)[trucks.size()]
+func _spawn(callsign: String, tint: String, car: int):
+	var start = arena.grid(two_player and not racing and not in_lobby)[trucks.size()]
 	var truck := Truck.new()
 	arena.add_child(truck)
-	truck.setup(self,start[0],start[1],callsign,Color(tint))
+	truck.setup(self,start[0],start[1],callsign,Color(tint),car)
 	trucks.append(truck)
+
+func _swap_car(slot: int, car: int):
+	var old := trucks[slot]
+	if old.car==car:
+		return
+	var next := Truck.new()
+	arena.add_child(next)
+	next.setup(self,old.point,old.heading,old.callsign,old.tint,car)
+	trucks[slot] = next
+	if old==player:
+		player = next
+	if old==player2:
+		player2 = next
+	old.queue_free()
+
+func choose_car(slot: int, car: int):
+	if mode!=Mode.READY or room.visible or (slot==1 and not player2):
+		return
+	local_cars[slot] = wrapi(car,0,Garage.NAMES.size())
+	_swap_car(slot,local_cars[slot])
+
+func _ultimate(slot: int):
+	if mode!=Mode.FIGHT:
+		return
+	if racing and not online.hosting:
+		online.request_ultimate()
+	elif racing or slot==0 or player2:
+		trucks[slot].activate()
 
 func is_human(t: Truck) -> bool:
 	if racing:
@@ -203,17 +254,19 @@ func _select_mode(shared: bool):
 		restart()
 		return
 	player2 = trucks[1] if shared else null
+	if menu.selected not in menu.items():
+		menu.focus_default()
 	_reset_grid()
 
 func _toggle_lives():
 	if mode==Mode.READY and two_player:
 		unlimited_lives = not unlimited_lives
 
-func _switch_map():
+func _switch_map(direction: int):
 	if mode!=Mode.READY:
 		return
-	large_map = not large_map
-	arena.set_layout(large_map)
+	map_id = wrapi(map_id+direction,0,Arena.TITLES.size())
+	arena.set_layout(map_id)
 	weapons.build(self)
 	_reset_grid()
 
@@ -238,10 +291,13 @@ func pause_match():
 		disconnected = -1
 		mode = paused_from
 		get_tree().paused = false
+		if mode==Mode.READY:
+			controls.enter_setup(two_player)
 	elif mode==Mode.FIGHT or mode==Mode.READY:
 		paused_from = mode
 		mode = Mode.PAUSED
 		get_tree().paused = true
+	menu.focus_default()
 
 func _pad_changed(_device: int, _connected: bool):
 	_sync_pads(Input.get_connected_joypads())
@@ -257,55 +313,45 @@ func _sync_pads(connected: Array):
 				pause_match()
 				break
 	controls.sync(connected,two_player)
+	if mode==Mode.READY and menu.selected not in menu.items():
+		menu.focus_default()
 	if disconnected>=0 and controls.has_pad(disconnected):
 		disconnected = -1
 
+func open_online():
+	online.map_id = map_id
+	online.cars[0] = local_cars[0]
+	room.refresh()
+
 func _input(event: InputEvent):
-	if not event is InputEventJoypadButton or not event.pressed:
-		return
-	if room.visible:
+	if room.visible or not (event is InputEventJoypadButton or event is InputEventJoypadMotion):
 		return
 	var slot := controls.slot_for(event.device)
-	if racing:
-		if slot==0:
-			if event.button_index==JOY_BUTTON_START:
-				room.refresh()
-			elif event.button_index==JOY_BUTTON_B:
-				_online_flip()
-		return
 	if slot<0:
 		return
-	# Triangle switches modes from either controller, even before P2 joins.
-	if event.button_index==JOY_BUTTON_Y and mode!=Mode.FIGHT:
-		if player2:
-			controls.choose(0,event.device)
-		_select_mode(not two_player)
+	if not racing and mode!=Mode.FIGHT:
+		# The second pad can join with Triangle before it has a truck.
+		if slot==0 or player2 or (event is InputEventJoypadButton and event.button_index==JOY_BUTTON_Y):
+			get_viewport().set_input_as_handled()
+			menu.navigate(event,slot)
 		return
-	if slot==1 and not player2:
+	if not event is InputEventJoypadButton or not event.pressed or (slot==1 and not player2):
 		return
 	match event.button_index:
-		JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT:
-			if player2 and mode==Mode.READY:
-				controls.choose(int(event.button_index==JOY_BUTTON_DPAD_RIGHT),event.device)
 		JOY_BUTTON_START:
-			pause_match()
+			if racing:
+				room.refresh()
+			else:
+				pause_match()
 		JOY_BUTTON_B:
-			var t := player if slot==0 else player2
-			if mode==Mode.FIGHT and t.inverted and t.hp>0:
-				t.recover()
-		JOY_BUTTON_X:
-			if mode==Mode.READY:
-				_toggle_lives()
-			elif mode in [Mode.PAUSED,Mode.WIN,Mode.LOSS]:
-				restart()
-		JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN:
-			if mode==Mode.READY:
-				_switch_map()
-			elif mode==Mode.PAUSED and event.button_index==JOY_BUTTON_DPAD_UP:
-				audio.muted = not audio.muted
+			if racing:
+				_online_flip()
+			else:
+				_flip(slot)
+		JOY_BUTTON_Y: _ultimate(slot)
 		JOY_BUTTON_A:
-			if mode==Mode.READY:
-				mode = Mode.FIGHT
+			if racing and mode!=Mode.FIGHT and online.hosting:
+				online.lobby()
 
 func _online_flip():
 	if online.hosting:
@@ -322,6 +368,7 @@ func _unhandled_key_input(event: InputEvent):
 		match event.keycode:
 			KEY_ESCAPE, KEY_P: room.refresh()
 			KEY_M: audio.muted = not audio.muted
+			KEY_F: _ultimate(0)
 			KEY_R:
 				if mode==Mode.FIGHT:
 					_online_flip()
@@ -329,14 +376,18 @@ func _unhandled_key_input(event: InputEvent):
 					online.lobby()
 		return
 	match event.keycode:
+		KEY_C, KEY_PERIOD:
+			var slot := int(event.keycode==KEY_PERIOD)
+			choose_car(slot,local_cars[slot]+1)
+		KEY_F, KEY_COMMA:
+			_ultimate(int(event.keycode==KEY_COMMA))
 		KEY_O:
 			if mode==Mode.READY:
-				online.yard = large_map
-				room.refresh()
+				open_online()
 		KEY_L:
 			_toggle_lives()
 		KEY_Q, KEY_E:
-			_switch_map()
+			_switch_map(1 if event.keycode==KEY_E else -1)
 		KEY_1, KEY_2:
 			_select_mode(event.keycode==KEY_2)
 		KEY_ESCAPE, KEY_P:
@@ -370,17 +421,21 @@ func _physics_process(dt: float):
 		if room.visible or not _focused:
 			controls.drive[0] = Vector2.ZERO
 			controls.fire[0] = false
+			controls.handbrake[0] = false
 		if not online.hosting:
-			online.send_controls(controls.drive[0],controls.fire[0])
+			online.send_controls(controls.drive[0],controls.fire[0],controls.handbrake[0])
 			frames.step(self,dt)
 			online.flush()
 			return
 		online.drive[0] = controls.drive[0]
 		online.firing[0] = controls.fire[0]
-	if mode==Mode.READY and (controls.drive[0].y!=0 or controls.drive[1].y!=0):
+		online.handbrake[0] = controls.handbrake[0]
+	if mode==Mode.READY and controls.quick_start(two_player):
 		mode = Mode.FIGHT
 	if mode==Mode.FIGHT:
 		for t in trucks:
+			if t.hp>0:
+				t.tick_ultimate(dt)
 			if t.respawn_time>0:
 				t.respawn_time -= dt
 				if t.respawn_time<=0:
@@ -398,7 +453,8 @@ func _physics_process(dt: float):
 			var slot := trucks.find(t)
 			var axes: Vector2 = online.drive[slot] if racing else controls.drive[slot]
 			var fire: bool = online.firing[slot] if racing else controls.fire[slot]
-			t.drive(dt,axes.y,axes.x)
+			var brake: bool = online.handbrake[slot] if racing else controls.handbrake[slot]
+			t.drive(dt,axes.y,axes.x,brake)
 			if fire:
 				weapons.fire(t)
 		else:
@@ -406,11 +462,13 @@ func _physics_process(dt: float):
 	_solve_contacts()
 	for t in trucks:
 		if t.hp>0:
+			arena.hit_barrels(t,fx)
 			_trail(t)
 	if end_delay>0:
 		end_delay -= dt
 		if end_delay<=0:
 			mode = result
+			menu.focus_default()
 	if racing:
 		_send_in -= dt
 		if _send_in<=0 or mode!=Mode.FIGHT:
@@ -441,12 +499,15 @@ func _bot(t: Truck, dt: float):
 		return
 	var dist := t.point.distance_to(t.target.point)
 	var goal: Vector2 = t.target.point+t.target.motion()*clampf(dist/36.,.04,.48)
-	if t.ammo<=0 and dist>8:
+	if (t.ammo<=0 or t.hp<65) and dist>8:
 		var best := dist*.96
 		for pad in weapons.pads:
-			if pad.timer>0:
+			var repair: bool = pad.kind==Arsenal.REPAIR
+			if pad.timer>0 or (t.hp>=65 if repair else t.ammo>0):
 				continue
 			var value := t.point.distance_to(pad.p)+goal.distance_to(pad.p)*.48
+			if repair:
+				value *= .77
 			if value<best:
 				best = value
 				goal = pad.p
@@ -462,6 +523,8 @@ func _bot(t: Truck, dt: float):
 		t.drive(dt,-1,-signf(angle))
 	else:
 		t.drive(dt,clampf(1.04-absf(angle)*.44,.32,.97),clampf(angle*1.83,-1,1))
+	if t.cooldown<=0 and Garage.bot_ready(t,dist,angle):
+		t.activate()
 	if t.ammo>0 and absf(angle)<.35 and dist<31 and randf()<.22:
 		weapons.fire(t)
 
@@ -498,9 +561,17 @@ func _trail(t: Truck):
 		t.last_track[i] = arena.ruts.mark(before,p,t.heading+steer)
 		if i>=2 and before!=t.last_track[i] and absf(t.speed)>5.:
 			fx.mud(p,t.motion())
+			var spray := smoothstep(.29,.77,absf(t.slip))*smoothstep(5.,12.,t.speed)
+			if spray>0.:
+				fx.spray(p,t.motion(),spray)
 
 func detach(part: MeshInstance3D, v: Vector2, tire: bool):
 	fx.detach(part,v,tire)
+
+func repaired(t: Truck, gain: float):
+	if t==player or t==player2:
+		message = "%s  +%d HEALTH"%[t.callsign,ceili(gain)]
+		notice = 1.35
 
 func _debris_hit(p: Vector2, speed: float, tire: bool):
 	var volume := _proximity(p)*clampf(speed*.035,.08,.38)
@@ -634,7 +705,7 @@ func _follow(dt: float):
 		return
 	var driver := camera_driver()
 	var combat := mode!=Mode.READY and not (mode==Mode.PAUSED and paused_from==Mode.READY)
-	var wide := Input.is_key_pressed(KEY_TAB) or controls.pressed(0,JOY_BUTTON_LEFT_SHOULDER)
+	var wide := combat and (Input.is_key_pressed(KEY_TAB) or controls.pressed(0,JOY_BUTTON_LEFT_SHOULDER))
 	camera_yaw = lerp_angle(camera_yaw,driver.heading,minf(1,dt*4.3))
 	zoom = lerpf(zoom,1.71 if wide else (1. if combat else 0.),minf(1,dt*3))
 	camera_height = lerpf(camera_height,maxf(0,driver.position.y),minf(1,dt*5))
@@ -649,3 +720,7 @@ func _follow(dt: float):
 	camera.near = 1.+(8.+7.*zoom)*smoothstep(33.,50.,arena.radial(behind).length())
 	camera.h_offset = jolt.x+randf_range(-shake,shake)*.29
 	camera.v_offset = jolt.y+randf_range(-shake,shake)*.23
+	# Leave clear space for the car selector, easing back as the race starts.
+	var preview := maxf(0.,1.-zoom)
+	camera.fov = 54.-(10. if in_lobby else 8.)*preview
+	camera.h_offset -= preview*(8. if in_lobby else 2.85)

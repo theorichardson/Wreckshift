@@ -3,19 +3,24 @@ extends Node3D
 # Alpine Post's per-corner drive solver in a wider, taller chassis.
 const Springs = preload("res://suspension.gd")
 const Shock = preload("res://coilover.gd")
-const Rig = preload("res://Brawler.glb")
+const Garage = preload("res://garage.gd")
 # Ballast below the axles keeps the tall cab and long spring travel.
 const CENTER := Vector3(0,1.18,0)
 const SPRUNG_PIVOT := Vector3(0,2.48,0)
+const DAMAGE_STEPS := [92,79,65,53,42,32,23,15,8]
 const LIVES := 3
 const RESPAWN_DELAY := 3.
 # Shared by projected contacts, rollover and loose-part collisions.
-const SHELL := [AABB(Vector3(-1.32,3.48,-3.81),Vector3(2.64,1.12,7.62)),
-	AABB(Vector3(-1.11,4.56,-1.18),Vector3(2.22,1.06,2.02))]
+var car := Garage.Car.OUTLAW
+var shell: Array
+var cooldown := Garage.RECHARGE*.5
+var active := 0.
+var shield := 0.
+var pulse_center := Vector3.ZERO
 const GUARDS := ["Ram","Bumper","DoorL","DoorR"]
-var first_tire := SHELL.size()+GUARDS.size()
+var first_tire: int
 var guards: Array[MeshInstance3D] = []
-const TOP := 18.5
+var top_speed: float
 const WHEELS = [&"FL",&"FR",&"RL",&"RR"]
 var game
 var debris_body := StaticBody3D.new()
@@ -67,13 +72,18 @@ var seek := 0.0
 var last_track: Array[Vector2] = [Vector2.INF,Vector2.INF,Vector2.INF,Vector2.INF]
 var flash := 0.0
 
-func setup(owner_game, start: Vector2, yaw: float, nameplate: String, color: Color):
+func setup(owner_game, start: Vector2, yaw: float, nameplate: String, color: Color, model := Garage.Car.OUTLAW):
 	game = owner_game
 	callsign = nameplate
 	tint = color
 	point = start
 	heading = yaw
-	body = Rig.instantiate()
+	car = model
+	shell = Garage.SHELLS[car]
+	first_tire = shell.size()+GUARDS.size()
+	top_speed = Garage.SPEED[car]
+	body = Garage.RIGS[car].instantiate()
+	add_child(preload("res://ultimate_fx.gd").new())
 	add_child(body)
 	finish.shader = preload("res://enamel.gdshader")
 	finish.set_shader_parameter("paint",color)
@@ -136,7 +146,7 @@ func contact_push(delta: Vector2, at: Vector3, inertia: float):
 	kick += delta-forward*drive_delta
 	_weight_transfer(front().dot(delta),front().cross(delta))
 
-func drive(dt: float, gas: float, turn: float, predicting := false, intermediate := false):
+func drive(dt: float, gas: float, turn: float, handbrake := false, predicting := false, intermediate := false):
 	reload = maxf(0,reload-dt)
 	flash = maxf(0,flash-dt)
 	powered = gas>0 or (gas<0 and speed<0)
@@ -145,10 +155,17 @@ func drive(dt: float, gas: float, turn: float, predicting := false, intermediate
 		return
 	var grip := suspension.contacts*.25
 	var before := speed
-	if gas>0 and grip==1 and speed>=0 and speed<.1 and acceleration<=0:
+	if gas>0 and not handbrake and grip==1 and speed>=0 and speed<.1 and acceleration<=0:
 		suspension.velocity.y += .62
 	if grip==0:
 		reverse_delay = 0
+	elif handbrake:
+		# Lock the rear axle. Throttle can sustain a slide at speed, while
+		# pulling the lever at a standstill holds the truck in place.
+		reverse_delay = 0
+		var carry := maxf(0.,gas)*14.*smoothstep(2.,9.,speed)
+		var drag := 18. if gas<0 else (5.5 if carry>0 else 11.)
+		speed = move_toward(speed,carry,drag*grip*dt)
 	elif gas<0:
 		if speed>.05:
 			speed = move_toward(speed,0,-gas*22*dt)
@@ -161,19 +178,25 @@ func drive(dt: float, gas: float, turn: float, predicting := false, intermediate
 		reverse_delay = 0
 		var ground := suspension.previous
 		var uphill := maxf(maxf(0,suspension.pitch-.14),(ground[0]+ground[1]-ground[2]-ground[3])/(4*Springs.HALF_BASE))
-		speed = move_toward(speed,TOP*gas-uphill*5,maxf(0,12.8*grip-uphill*9.6)*dt)
+		speed = move_toward(speed,top_speed*gas-uphill*5,maxf(0,Garage.ACCEL[car]*grip-uphill*9.6)*dt)
 	else:
 		reverse_delay = 0
 		speed = move_toward(speed,0,5.2*dt)
 	steering = move_toward(steering,turn,dt*(4.2 if turn else 6.1))
-	var rate := lerpf(1.86,1.07,clampf(absf(speed)/TOP,0,1))
+	var rate: float = lerpf(1.86,1.07,clampf(absf(speed)/top_speed,0,1))*Garage.TURN[car]
 	var yaw_rate := steering*rate*clampf(speed/4.2,-1,1)*grip
+	var slide := smoothstep(3.,12.,speed) if handbrake and grip>0 else 0.
+	yaw_rate *= 1.+slide*.64
 	turning = yaw_rate
 	heading += (yaw_rate+yaw_kick)*dt
 	yaw_kick *= exp(-dt*3.1)
 	if grip>0:
 		var drift := -steering*.105*speed/10-suspension.roll*.34*signf(speed)
-		slip = lerpf(slip,drift,1-exp(-dt*8))
+		# The nose pivots faster than the direction of travel. Countersteer
+		# or release the lever to bring the rear tires back in line.
+		drift = lerpf(drift,-steering*.86,slide)
+		slip = lerpf(slip,drift,1-exp(-dt*lerpf(8.,4.3,slide)))
+	var lateral := yaw_rate*speed*.59*(1.-slide*.52)
 	point += motion()*dt
 	kick *= exp(-dt*(2.2 if grip else .3))
 	acceleration = clampf((speed-before)/dt,-17,11)
@@ -187,11 +210,11 @@ func drive(dt: float, gas: float, turn: float, predicting := false, intermediate
 	# During input replay only the last pose is displayed. A wall test
 	# still needs the full hull, even on an intermediate step.
 	if predicting and intermediate and game.arena.radial(point).length()<30.:
-		suspension.update(game.arena,point,front(),dt,acceleration,yaw_rate*speed*.59,false)
-		_balance(dt,yaw_rate*speed*.59)
+		suspension.update(game.arena,point,front(),dt,acceleration,lateral,false)
+		_balance(dt,lateral)
 		suspension.settle_wheels(lift_angle)
 		return
-	_pose(dt,yaw_rate*speed*.59)
+	_pose(dt,lateral)
 	if predicting:
 		return
 	if flying and suspension.contacts>0 and descent>3:
@@ -304,7 +327,7 @@ func respawn(start: Vector2):
 		part.material_override = finish
 		part.show()
 	for i in guards.size():
-		debris_body.get_child(SHELL.size()+i).disabled = false
+		debris_body.get_child(shell.size()+i).disabled = false
 	for i in 4:
 		wheels[i].show()
 		shocks[i].show()
@@ -335,7 +358,7 @@ func _shape(parent: PhysicsBody3D, shape: Shape3D, pose: Transform3D):
 	parent.add_child(node)
 
 func _build_shapes(parent: PhysicsBody3D):
-	for bounds: AABB in SHELL:
+	for bounds: AABB in shell:
 		var box := BoxShape3D.new()
 		box.size = bounds.size
 		_shape(parent,box,Transform3D(Basis.IDENTITY,bounds.get_center()-CENTER))
@@ -444,6 +467,42 @@ func recover():
 	point += radial.limit_length(game.arena.RADIUS-4)-radial
 	_pose(1./60,0,true)
 
+# Only the host (or a local game) advances the clock and applies abilities.
+# Keep this separate from drive(), which guests also replay for prediction.
+func tick_ultimate(dt: float):
+	cooldown = maxf(0.,cooldown-dt)
+	active = maxf(0.,active-dt)
+
+func activate():
+	if hp<=0 or tumble or inverted or cooldown>0:
+		return
+	cooldown = Garage.RECHARGE
+	active = Garage.DURATION[car]
+	match car:
+		Garage.Car.OUTLAW:
+			pulse_center = position+Vector3.UP*2.
+			for other in game.trucks:
+				if other==self or other.hp<=0:
+					continue
+				var force := 1.-smoothstep(7.,Garage.RADIUS,position.distance_to(other.position))
+				if force>0:
+					var dir := point.direction_to(other.point)
+					other.shove(dir*force*8.)
+					other.damage(10.*force,self,-dir)
+		Garage.Car.STRIKER:
+			speed = clampf(speed+16.,21.,28.)
+			slip *= .25
+		Garage.Car.BASTION:
+			shield = Garage.SHIELD
+
+func ram_loss(loss: float, nose: float, attacker, attack_nose: float) -> float:
+	var amount := loss*(1.-.86*nose+.65*nose*attack_nose)
+	amount *= lerpf(Garage.EXPOSED[car],1.,nose)
+	if attacker.car==Garage.Car.STRIKER and attacker.active>0 and attack_nose>.8 and loss>4:
+		attacker.active = 0.
+		amount += 12.
+	return amount
+
 func shove(impulse: Vector2):
 	if tumble:
 		tumble.linear_velocity += Vector3(impulse.x,1,impulse.y)
@@ -491,9 +550,41 @@ func _nearest_panel(at: Vector3) -> MeshInstance3D:
 			distance = d
 	return best
 
+func restore_panel(part: MeshInstance3D):
+	part.transform = panel_poses[part.get_index()]
+	part.show()
+	var guard := guards.find(part)
+	if guard>=0:
+		debris_body.get_child(shell.size()+guard).disabled = false
+
+func repair(amount: float):
+	if hp<=0 or hp>=100:
+		return
+	var old := hp
+	hp = minf(100.,hp+amount)
+	finish.set_shader_parameter("damage",1.-hp/100.)
+	# Replace one lost panel for each damage threshold crossed upward.
+	var restore := 0
+	for threshold in DAMAGE_STEPS:
+		if old<=threshold and hp>threshold:
+			restore += 1
+	for part in body.get_children():
+		if restore>0 and not part.visible:
+			restore_panel(part)
+			restore -= 1
+		elif hp==100:
+			part.transform = panel_poses[part.get_index()]
+	game.repaired(self,hp-old)
+
 func damage(amount: float, source, from: Vector2, at := Vector3.INF):
 	if hp<=0 or amount<=0:
 		return
+	if car==Garage.Car.BASTION and active>0:
+		var blocked := minf(shield,amount*.75)
+		amount -= blocked
+		shield -= blocked
+		if shield<=0:
+			active = 0.
 	var old := hp
 	hp = maxf(0,hp-amount)
 	flash = .15
@@ -509,17 +600,18 @@ func damage(amount: float, source, from: Vector2, at := Vector3.INF):
 		var inward := at.direction_to(body.to_global(CENTER))
 		panel.global_position += inward*minf(.16,amount*.009)
 		panel.rotate_object_local(Vector3.RIGHT,clampf(inward.z*amount*.008,-.19,.19))
-	for threshold in [92,79,65,53,42,32,23,15,8]:
+	for threshold in DAMAGE_STEPS:
 		if old>threshold and hp<=threshold and panel:
 			var guard := guards.find(panel)
 			if guard>=0:
-				var index := SHELL.size()+guard
+				var index := shell.size()+guard
 				debris_body.get_child(index).disabled = true
 				if tumble:
 					tumble.get_child(index).disabled = true
 			game.detach(panel,motion(),false)
 			panel = _nearest_panel(at)
 	if hp<=0:
+		active = 0.
 		if hitter and hitter!=self:
 			hitter.kos += 1
 		for part in body.get_children():

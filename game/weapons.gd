@@ -2,7 +2,10 @@ extends Node3D
 
 const ROCKET := "ROCKETS"
 const GUN := "AUTOCANNON"
-const COLORS := ["ff9463","7ae0cc"]
+const REPAIR := 2
+const HEAL := 35.
+const REPAIR_DELAY := 18.
+const COLORS := ["ff9463","7ae0cc","80f36b"]
 var game
 var pads := []
 var shots := []
@@ -15,6 +18,8 @@ func build(host):
 	pads.clear()
 	for p in game.arena.pad_positions():
 		_pad(p,pads.size()%2)
+	for p in game.arena.REPAIRS[game.arena.map_id]:
+		_pad(p,REPAIR)
 
 func _pad(p: Vector2, kind: int):
 	var a = game.arena
@@ -45,7 +50,16 @@ func _pad(p: Vector2, kind: int):
 	var model := Node3D.new()
 	display.add_child(model)
 	model.scale = Vector3.ONE*.866
-	if kind==0:
+	if kind==REPAIR:
+		# Each bar runs through to the opposite face. The cross stays
+		# readable as the case turns, including in the overhead camera.
+		a.prop(model,Vector3.ZERO,Vector3.ONE*1.97,"214c38")
+		for axis in [Vector3.RIGHT,Vector3.UP,Vector3.BACK]:
+			a.prop(model,Vector3.ZERO,Vector3.ONE*1.8+axis*.23,"43b951",false,true)
+			for bar in [Vector3.RIGHT,Vector3.UP,Vector3.BACK]:
+				if bar!=axis:
+					a.prop(model,Vector3.ZERO,Vector3.ONE*.44+axis*1.63+bar*.94,"f4ffe3",false,true)
+	elif kind==0:
 		a.prop(model,Vector3.ZERO,Vector3(.66,1.28,.66),"ffdaaa",true,false)
 		a.prop(model,Vector3.UP*.51,Vector3(.704,.23,.704),a.INK,true)
 		var cap = a.prop(model,Vector3.UP*.92,Vector3(.708,.63,.708),col,true,true)
@@ -76,10 +90,16 @@ func step(dt: float, active: bool):
 		for t in game.trucks:
 			if t.hp<=0 or t.tumble or t.point.distance_to(pad.p)>2.8 or t.position.y>2.5:
 				continue
-			t.weapon = ROCKET if pad.kind==0 else GUN
-			t.ammo = 3 if pad.kind==0 else 24
-			t.reload = .14 if game.is_human(t) else .87
-			pad.timer = 11.
+			if pad.kind==REPAIR:
+				if t.hp>=100.:
+					continue
+				t.repair(HEAL)
+				pad.timer = REPAIR_DELAY
+			else:
+				t.weapon = ROCKET if pad.kind==0 else GUN
+				t.ammo = 3 if pad.kind==0 else 24
+				t.reload = .14 if game.is_human(t) else .87
+				pad.timer = 11.
 			pad.display.hide()
 			if t==game.player or t==game.player2:
 				game.audio.effect("pickup")

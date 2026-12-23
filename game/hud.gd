@@ -1,10 +1,12 @@
 extends Control
 
+const Garage = preload("res://garage.gd")
 const INK := Color("20202b")
 const WHITE := Color("fff0cf")
 const GOLD := Color("ffac67")
 const RED := Color("f2765a")
 const CYAN := Color("80d7c5")
+const GREEN := Color("8eff7d")
 const PAPER := Color("fff8ea")
 const SUBTLE := Color("e5dfd5")
 const MARGIN := 40.
@@ -83,23 +85,96 @@ func _draw():
 			_tags()
 		_menu()
 
+const Menu = preload("res://match_menu.gd")
+const ROW_WIDTH := 414.
+const ROW_STEP := 62.
+const PICK_WIDTH := 362.
+const PANEL := Color("10141ef5")
+
+func _row_rect(index: int) -> Rect2:
+	return Rect2(MARGIN,139+index*ROW_STEP,ROW_WIDTH,ROW_STEP-6)
+
+func _chevron(p: Vector2, direction: int, color: Color):
+	var dx := Vector2(direction*6,0)
+	draw_polyline(PackedVector2Array([p-dx*.5+Vector2.UP*7,p+dx*.5,p-dx*.5+Vector2.DOWN*7]),color,3,true)
+
+func _option(item: int, rect: Rect2):
+	var label := ""
+	var value := ""
+	var note := ""
+	var accent := PAPER
+	match item:
+		Menu.PLAY: label = "Start round"
+		Menu.MODE:
+			label = "Mode"
+			value = "Two players" if game.player2 else "Single player"
+		Menu.MAP:
+			label = "Map"
+			value = game.arena.title
+			note = "%s   ·   %d jumps"%[["Classic","Large","Extra large"][game.map_id],game.arena.ramps.size()]
+		Menu.CAR_ONE,Menu.CAR_TWO:
+			var slot := item-Menu.CAR_ONE
+			label = "P%d vehicle"%(slot+1) if game.player2 else "Vehicle"
+			value = Garage.NAMES[game.local_cars[slot]]
+			accent = GOLD if slot==0 else CYAN
+		Menu.LIVES:
+			label = "Lives"
+			value = "Unlimited" if game.endless else "3 each"
+		Menu.SEAT:
+			label = "Your controller"
+			value = "Player %d"%(game.controls.slot_for(game.menu.pad())+1)
+		Menu.ONLINE:
+			label = "Play online"
+			accent = CYAN
+		Menu.RESUME: label = "Resume" if game.paused_from==game.Mode.FIGHT else "Back to setup"
+		Menu.SOUND:
+			label = "Sound"
+			value = "Off" if game.audio.muted else "On"
+		Menu.SETUP: label = "New round setup"
+	var focus: bool = item==game.menu.selected
+	var hover := rect.has_point(get_local_mouse_position())
+	var ink := INK if focus else PAPER
+	var tint := INK if focus else accent
+	var x := rect.position.x
+	var y := rect.get_center().y
+	draw_rect(rect,GOLD if focus else (Color("353b49") if hover else PANEL))
+	if value.is_empty():
+		_text(label,x+20,y+8,23,tint,true)
+		if item==Menu.ONLINE:
+			_text("2–3 players",rect.end.x-49,y+6,17,tint,false,1.)
+		else:
+			_chevron(Vector2(rect.end.x-34,y),1,tint)
+		_chevron(Vector2(rect.end.x-24,y),1,tint)
+		return
+	_text(label,x+20,y+6,18,ink,true)
+	_chevron(Vector2(x+180,y),-1,ink)
+	_chevron(Vector2(rect.end.x-24,y),1,ink)
+	_text(value,x+285,y+(7 if not note else -2),21,tint,true,.5)
+	if note:
+		_text(note,x+285,y+18,14,INK if focus else SUBTLE,false,.5)
+
 func _menu():
 	var ready: bool = game.mode==game.Mode.READY
 	var paused: bool = game.mode==game.Mode.PAUSED
-	var pads: bool = game.controls.has_pad(0) or game.controls.has_pad(1)
+	var pad: bool = game.menu.pad()>=0
+	var slot: int = maxi(0,game.controls.slot_for(game.menu.pad()))
+	var accept: String = game.controls.button_label(slot,"×","A") if pad else "Enter"
+	var shoulders: String = game.controls.button_label(slot,"L1 / R1","LB / RB")
+	var gas: String = game.controls.button_label(slot,"R2","RT")
 	if not ready:
-		draw_rect(Rect2(Vector2.ZERO,size),Color("10121985"))
-	draw_texture_rect(title_fade,Rect2(0,0,900,420),false)
-	draw_texture_rect(bottom_fade,Rect2(0,size.y-180,size.x,180),false)
-	var title := "Wreckshift"
-	var detail := "Solo   ·   3 lives   ·   Last truck standing"
-	var actions := [["W","Start driving"],["A D","Steer"],["S","Brake / reverse"],["Space","Fire"],["Tab","Wide view"],["Esc","Pause"]]
-	if pads:
-		actions = [["R2","Drive"],["Left stick","Steer"],["L2","Brake / reverse"],["× / R1","Fire"],["L1","Wide view"],["Options","Pause"]]
-	if game.player2:
-		detail = "2 players   ·   Unlimited lives" if game.endless else "2 players   ·   3 lives each"
-	if not ready:
-		title = "Paused" if paused else ("Last truck standing" if game.mode==game.Mode.WIN else "Wrecked")
+		draw_rect(Rect2(Vector2.ZERO,size),Color("101219a0"))
+	draw_texture_rect(title_fade,Rect2(0,0,990,500),false)
+	var detail := "Last truck standing   /   3 lives"
+	if ready:
+		# Two-tone wordmark uses the same display face as the speedometer.
+		var p := Vector2(MARGIN-2,81)
+		draw_string(speed_font,p,"WRECK",HORIZONTAL_ALIGNMENT_LEFT,-1,68,PAPER)
+		p.x += speed_font.get_string_size("WRECK",HORIZONTAL_ALIGNMENT_LEFT,-1,68).x
+		draw_string(speed_font,p,"SHIFT",HORIZONTAL_ALIGNMENT_LEFT,-1,68,GOLD)
+		if game.endless:
+			detail = "Unlimited lives   /   Count your knockouts"
+	else:
+		var title := ("Controls" if game.paused_from==game.Mode.READY else "Paused") if paused else ("Last truck standing" if game.mode==game.Mode.WIN else "Wrecked")
 		var seconds := int(game.elapsed)
 		var kos: int = game.player.kos
 		detail = "%s   ·   %02d:%02d   ·   %d %s" % [game.arena.title,seconds/60,seconds%60,kos,"knockout" if kos==1 else "knockouts"]
@@ -109,51 +184,120 @@ func _menu():
 				title = "Player 1 wins" if game.player.lives>0 else "Player 2 wins"
 			elif game.mode==game.Mode.LOSS:
 				title = "Both wrecked"
-		if paused:
-			actions = [["Options / Esc" if pads else "Esc","Resume"],["Square" if pads else "R","Restart"],["D-pad ↑" if pads else "M","Unmute" if game.audio.muted else "Mute"]]
-		else:
-			actions = [["Square / R" if pads else "R","Rematch"]]
-	_text(title,MARGIN-2,85,46 if ready and game.player2 else 58,PAPER,true)
-	_text(detail,MARGIN,120,19,SUBTLE)
-	var switch := ["1","Single player"] if game.player2 else ["2","Two players"]
-	if pads:
-		switch[0] = "Triangle / "+switch[0]
-	if paused:
-		switch[1] += "  ·  New round"
+		_text(title,MARGIN-2,81,54,PAPER,true)
+	_text(detail,MARGIN,115,19,PAPER,false,0,3)
+	var items: Array = game.menu.items()
+	for i in items.size():
+		_option(items[i],_row_rect(i))
+	var hints := []
 	if ready:
-		var x := MARGIN
-		var label := "D-pad ↑ / ↓" if pads else "Q / E"
-		var width := 314.
-		draw_rect(Rect2(x,145,width,55),Color("11141de8"))
-		draw_rect(Rect2(x,145,4,55),CYAN if game.large_map else GOLD)
-		_text(game.arena.title,x+17,170,21,PAPER,true)
-		_text("Large   ·   6 jumps" if game.large_map else "Classic   ·   4 jumps",x+17,190,14,SUBTLE)
-		var cap := bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+16
-		draw_style_box(keycap,Rect2(x+width-cap-14,159,cap,27))
-		_text(label,x+width-14-cap*.5,178,14,PAPER,true,.5)
-		_keys(MARGIN,229,[switch,["O","Online"]])
-		if game.player2:
-			_keys(MARGIN,269,[["Square / L" if pads else "L","Use 3 lives" if game.endless else "Unlimited lives"]])
+		for i in (2 if game.player2 else 1):
+			_garage(i)
+		if pad:
+			hints = [[accept,"Select"],["↑ ↓","Navigate"],["← →","Change"],[shoulders,"Vehicle"],[gas,"Quick start"],[game.controls.button_label(slot,"Circle","B"),"Back to start"],[game.controls.button_label(slot,"Options","Menu"),"Controls"]]
+		else:
+			hints = [["W","Drive"],["1 / 2","Mode"],["Q / E","Map"],["C / ." if game.player2 else "C","Vehicle"],["O","Online"],["Esc","Pause"]]
+			if game.player2:
+				hints.append(["L","Lives"])
+	elif paused:
+		if game.disconnected>=0:
+			_text("P%d controller disconnected"%(game.disconnected+1),MARGIN,373,22,GOLD,true,0,4)
+			_text("Reconnect or resume with the keyboard.",MARGIN,404,18,PAPER,false,0,4)
+		_driving_guide(slot,pad)
+		hints = [[accept,"Select"],["↑ ↓","Navigate"],[game.controls.button_label(slot,"Circle","B"),"Back"]] if pad else [["Esc","Resume"],["R","New round"],["M","Sound"]]
 	else:
-		_keys(MARGIN,161,[switch])
-	if paused and game.disconnected>=0:
-		_text("P%d controller disconnected"%(game.disconnected+1),MARGIN,218,22,GOLD,true,0,4)
-		_text("Reconnect or resume with the keyboard.",MARGIN,246,18,PAPER,false,0,4)
-	if ready and game.player2:
-		if pads:
-			_keys(size.x*.5-113,size.y-43,[["D-pad ← / →","Choose P1 or P2"]])
-		for i in 2:
-			var pad: bool = game.controls.has_pad(i)
-			var x := MARGIN if i==0 else size.x-MARGIN-(361 if pad else 263)
-			var driver := "P1   Brawler" if i==0 else "P2   Viper"
-			var keys := [["WASD","Drive"],["Space","Fire"]] if i==0 else [["Arrows","Drive"],["Enter","Fire"]]
-			if pad:
-				driver += "   ·   Pad %d"%(game.controls.devices[i]+1)
-				keys = [["R2 / L2","Drive"],["Stick","Steer"],["× / R1","Fire"]]
-			_text(driver,x,size.y-79,21,GOLD if i==0 else CYAN,true,0,4)
-			_keys(x,size.y-43,keys)
-	else:
-		_keys(MARGIN,size.y-46,actions)
+		hints = [[accept if pad else "R","New round setup"]]
+	draw_rect(Rect2(0,size.y-68,size.x,68),PANEL)
+	_keys(MARGIN,size.y-34,hints)
+
+func _driving_guide(slot: int, pad: bool):
+	var p := Vector2(size.x-MARGIN-PICK_WIDTH,139)
+	draw_rect(Rect2(p,Vector2(PICK_WIDTH,341)),PANEL)
+	_text("DRIVING",p.x+20,p.y+33,16,GOLD,true)
+	var actions := ["Accelerate","Brake / reverse","Steer","Drift","Fire","Ultimate","Flip upright","Wide view"]
+	var keys := ["W","S","A / D","Shift","Space","F","R","Tab"]
+	if pad:
+		keys = ["RT","LT","Left stick","X","A / RB","Y","B","LB"] if game.controls.is_xbox(slot) else ["R2","L2","Left stick","Square","× / R1","Triangle","Circle","L1"]
+	elif game.player2:
+		keys = ["W    ·    ↑","S    ·    ↓","A D    ·    ← →","Shift    ·    Slash","Space    ·    Enter","F    ·    Comma","R    ·    Backspace"]
+	for i in (7 if game.player2 else 8):
+		_text(actions[i],p.x+20,p.y+72+i*35,18,PAPER)
+		_text(keys[i],p.x+PICK_WIDTH-20,p.y+72+i*35,18,CYAN,true,1)
+
+func _panel_pos(slot: int) -> Vector2:
+	return Vector2(size.x-MARGIN-PICK_WIDTH,size.y-264-(183 if game.player2 and slot==0 else 0))
+
+func _pick_rect(slot: int, car: int) -> Rect2:
+	return Rect2(_panel_pos(slot)+Vector2(16+car*112,41),Vector2(106,34))
+
+func _garage(slot: int):
+	var car: int = game.trucks[slot].car
+	var accent := GOLD if slot==0 else CYAN
+	var p := _panel_pos(slot)
+	var pad: bool = game.controls.has_pad(slot)
+	var special: String = game.controls.button_label(slot,"Triangle","Y") if pad else ("F" if slot==0 else "Comma")
+	var driver := "P1   /   BRAWLER" if slot==0 else "P2   /   VIPER"
+	var input := "WASD" if slot==0 else "Arrows"
+	if pad:
+		input = "Controller %d"%(game.controls.devices[slot]+1)
+	draw_rect(Rect2(p,Vector2(PICK_WIDTH,173)),PANEL)
+	draw_rect(Rect2(p,Vector2(PICK_WIDTH,3)),accent)
+	_text(driver if game.player2 else "GARAGE",p.x+16,p.y+29,15,accent,true)
+	_text(input if game.player2 else "%d km/h"%roundi(Garage.SPEED[car]*3.6),p.x+PICK_WIDTH-16,p.y+29,16,PAPER,true,1)
+	for i in Garage.NAMES.size():
+		var rect := _pick_rect(slot,i)
+		var hover := rect.has_point(get_local_mouse_position())
+		draw_rect(rect,accent if car==i else Color("545867" if hover else "363946"))
+		_text(Garage.NAMES[i],rect.get_center().x,p.y+64,17,INK if car==i else PAPER,true,.5)
+	_text(Garage.STYLE[car],p.x+16,p.y+101,16,PAPER)
+	if game.player2:
+		_text("%d km/h"%roundi(Garage.SPEED[car]*3.6),p.x+PICK_WIDTH-16,p.y+101,15,SUBTLE,true,1)
+	_text(Garage.ULT[car].to_upper(),p.x+16,p.y+131,15,accent,true)
+	_text(special,p.x+PICK_WIDTH-16,p.y+131,15,accent,true,1)
+	_text(Garage.TIP[car],p.x+16,p.y+154,16,SUBTLE)
+
+func _input(event: InputEvent):
+	if game.mode==game.Mode.FIGHT or game.racing or game.room.visible or not event is InputEventMouseButton:
+		return
+	if not event.pressed or event.button_index!=MOUSE_BUTTON_LEFT:
+		return
+	var items: Array = game.menu.items()
+	for i in items.size():
+		var rect := _row_rect(i)
+		if rect.has_point(event.position):
+			var item: int = items[i]
+			game.menu.selected = item
+			get_viewport().set_input_as_handled()
+			if item in [Menu.MODE,Menu.MAP,Menu.CAR_ONE,Menu.CAR_TWO,Menu.LIVES,Menu.SEAT,Menu.SOUND]:
+				game.menu.adjust(item,-1 if event.position.x<rect.position.x+224 else 1)
+			else:
+				game.menu.activate(item)
+			return
+	if game.mode==game.Mode.READY:
+		for slot in (2 if game.player2 else 1):
+			for i in Garage.NAMES.size():
+				if _pick_rect(slot,i).has_point(event.position):
+					game.choose_car(slot,i)
+					get_viewport().set_input_as_handled()
+					return
+
+func _ultimate(t, slot: int, x: float, y: float):
+	if t.hp<=0:
+		return
+	var ready: bool = t.cooldown<=0
+	var key: String = game.controls.button_label(slot,"△","Y") if game.controls.has_pad(slot) else ("F" if slot==0 else "Comma")
+	var status := "READY" if ready else "%ds"%ceili(t.cooldown)
+	var color := CYAN if ready else SUBTLE
+	var fraction: float = 1.-t.cooldown/Garage.RECHARGE
+	if t.active>0:
+		color = GOLD
+		status = "ACTIVE"
+		fraction = t.active/Garage.DURATION[t.car]
+	draw_rect(Rect2(x-8,y-21,232,35),Color("10141ed9"))
+	_text(key+"   "+Garage.ULT[t.car],x,y,16,color,true)
+	_text(status,x+216,y,14,color,true,1)
+	draw_rect(Rect2(x,y+6,216,3),Color("fff8ea4d"))
+	draw_rect(Rect2(x,y+6,216*fraction,3),color)
 
 func _lives(t, x: float, y: float, accent: Color):
 	for i in t.LIVES:
@@ -169,6 +313,7 @@ func _shared_instruments():
 		var accent := GOLD if i==0 else CYAN
 		var x := 32. if i==0 else size.x-248
 		var y := size.y-63
+		_ultimate(t,i,x,y-62)
 		var color := PAPER if t.flash>0 and t.hp>0 else accent
 		if game.endless:
 			_text("%d KO"%t.kos,x,y-30,16,accent,true,0,4)
@@ -187,7 +332,7 @@ func _shared_instruments():
 		draw_rect(Rect2(x,y+9,2.16*t.hp,5),color)
 		if t.inverted:
 			var flip := "R" if i==0 else "Backspace"
-			_keys(x,y+36,[["Circle" if game.controls.has_pad(i) else flip,"Flip upright"]])
+			_keys(x,y+36,[[game.controls.button_label(i,"Circle","B") if game.controls.has_pad(i) else flip,"Flip upright"]])
 		else:
 			_text("%d km/h"%roundi(absf(t.speed)*3.6),x,y+39,16,PAPER,true,0,3)
 			if t.ammo>0:
@@ -210,6 +355,8 @@ func _instruments():
 	_text("KM/H",unit_x,y-1,16,GOLD,true,0,4)
 	var x := unit_x+77
 	_lives(t,x,y-42,GOLD)
+	if t==game.player:
+		_ultimate(t,0,36,y-85)
 	if t.respawn_time>0:
 		_text("Respawning in %d"%ceili(t.respawn_time),size.x*.5,y-14,23,PAPER,true,.5,5)
 	var health_color := Color("ff886b") if t.hp<=30 else WHITE
@@ -230,7 +377,7 @@ func _instruments():
 	if game.notice>0 and t.hp>0:
 		_text(game.message.left(1)+game.message.substr(1).to_lower(),size.x-196,y-29,15,Color(SUBTLE,minf(1.,game.notice*4.)),false,1.)
 	if t.inverted and t.hp>0:
-		_keys(size.x*.5-74,y-14,[["Circle" if game.controls.has_pad(0) else "R","Flip upright"]])
+		_keys(size.x*.5-74,y-14,[[game.controls.button_label(0,"Circle","B") if game.controls.has_pad(0) else "R","Flip upright"]])
 	if game.audio.muted:
 		_text("Muted",36,y-60,14,SUBTLE,false,0,3)
 	if t.flash>0 and t.hp>0:
@@ -257,7 +404,12 @@ func _minimap():
 	for pad in game.weapons.pads:
 		if pad.timer<=0:
 			var dot: Vector2 = mid+pad.p.rotated(yaw)*scale_factor
-			draw_rect(Rect2(dot-Vector2.ONE*2,Vector2.ONE*4),RED if pad.kind==0 else CYAN)
+			if pad.kind==game.weapons.REPAIR:
+				draw_circle(dot,5,INK)
+				draw_rect(Rect2(dot-Vector2(4,1),Vector2(8,2)),GREEN)
+				draw_rect(Rect2(dot-Vector2(1,4),Vector2(2,8)),GREEN)
+			else:
+				draw_rect(Rect2(dot-Vector2.ONE*2,Vector2.ONE*4),RED if pad.kind==0 else CYAN)
 	for other in game.trucks:
 		if other.hp<=0:
 			continue
@@ -320,7 +472,7 @@ func _shared_tag(t, p: Vector2, aimed1: bool, aimed2: bool):
 			var d: Vector2 = t.front()
 			d.y *= game.camera.basis.z.y
 			d = d.normalized()
-			var roof: Vector3 = t.body.to_global(Vector3(0,5.65,0))
+			var roof: Vector3 = t.body.to_global(Vector3(0,t.shell[1].end.y,0))
 			var mid: Vector2 = game.camera.unproject_position(roof)*size/Vector2(game.viewport.size)
 			var wing := d.orthogonal()*6
 			var arrow := PackedVector2Array([mid-d*3-wing,mid+d*4,mid-d*3+wing])
@@ -356,7 +508,8 @@ func _online_score():
 		_text("Eliminated   ·   Watching "+game.camera_driver().callsign.capitalize(),size.x*.5,37,18,PAPER,true,.5,4)
 	var status := "Hosting" if game.online.hosting else ("%d ms"%game.online.latency_ms if game.online.latency_ms>=0 else "Joining…")
 	draw_rect(Rect2(size.x-228,15,208,36),Color("10141dd9"))
-	_text(status+"    ·    Esc   Menu",size.x-32,37,16,PAPER,true,1,4)
+	var key: String = game.controls.button_label(0,"Options","Menu") if game.controls.has_pad(0) else "Esc"
+	_text(status+"    ·    "+key,size.x-32,37,16,PAPER,true,1,4)
 
 func _online_result():
 	draw_rect(Rect2(Vector2.ZERO,size),Color("101219aa"))
@@ -373,7 +526,9 @@ func _online_result():
 		_text(role,196,y,17,SUBTLE)
 		_text("%d KO"%t.kos,356,y,18,PAPER,true,1)
 		y += 36
+	var pad: bool = game.controls.has_pad(0)
+	var key: String = game.controls.button_label(0,"Options","Menu") if pad else "Esc"
 	if game.online.hosting:
-		_keys(MARGIN,y+35,[["R","Return everyone to lobby"],["Esc","Menu"]])
+		_keys(MARGIN,y+35,[[game.controls.button_label(0,"×","A") if pad else "R","Return everyone to lobby"],[key,"Menu"]])
 	else:
-		_text("Waiting for the host    ·    Esc for menu",MARGIN,y+35,18,PAPER)
+		_text("Waiting for the host    ·    "+key+" for menu",MARGIN,y+35,18,PAPER)

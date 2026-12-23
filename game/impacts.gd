@@ -64,7 +64,7 @@ func pair(game, a, b, key: int):
 				var tires := first if first==a.hull.tires else second
 				var at := _point(first,second,a.point,b.point,axis)
 				var local: Vector3 = truck.body.to_local(Vector3(at.x,tires.high,at.y))
-				if truck.hp>0 and not truck.tumble and local.y<truck.SHELL[0].position.y:
+				if truck.hp>0 and not truck.tumble and local.y<truck.shell[0].position.y:
 					continue
 			depth = hit.z
 			n = axis
@@ -176,9 +176,10 @@ func _resolve(game, a, b, key: int, n: Vector2, p: Vector2, height: float):
 		var nose_a := _armor(a,n)
 		var nose_b := _armor(b,-n)
 		var loss := minf(42,energy*.121)
-		var head_on := nose_a*nose_b
-		a.damage(loss*(1.-.86*nose_a+.65*head_on),b,n,at)
-		b.damage(loss*(1.-.86*nose_b+.65*head_on),a,-n,at)
+		var damage_a: float = a.ram_loss(loss,nose_a,b,nose_b)
+		var damage_b: float = b.ram_loss(loss,nose_b,a,nose_a)
+		a.damage(damage_a,b,n,at)
+		b.damage(damage_b,a,-n,at)
 		if not game.is_human(a) and nose_a>.5 and strength>4:
 			a.backing = .92
 		if not game.is_human(b) and nose_b>.5 and strength>4:

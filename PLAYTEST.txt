@@ -1,7 +1,21 @@
-WRECKSHIFT ONLINE   /   MAC PLAYTEST   /   0.11.1
+WRECKSHIFT ONLINE   /   MAC PLAYTEST   /   0.14.0
+
+QUICK START
+
+The game opens in single player on Dustworks, the largest map.
+Press Cross / A to start, or pull R2 / RT to drive right away.
+On the keyboard, press W.
+
+Use the D-pad or left stick. Move up or down to highlight an option
+and left or right to change it. Circle / B returns to Start round.
+L1 and R1 (LB and RB) change your vehicle from any setup row.
+For two players, change Mode and use Your controller to swap seats.
+Options / Menu shows the driving controls and pauses a local round.
+
+ONLINE PLAY
 
 Two or three people, one Mac each. Each truck gets three lives.
-The host drives Brawler. Friends drive Viper and Relay in join order.
+The host is Brawler. Friends are Viper and Relay in join order.
 Bots fill the other trucks. Everyone gets their own chase camera.
 
 BEFORE YOU PLAY
@@ -19,13 +33,13 @@ Use the same version on every Mac. Room codes work over the internet,
 including on different Wi-Fi networks. Use the Epic-enabled build.
 The zip marked LAN only works on a shared network.
 
-1. Open Wreckshift Online and press O (the letter).
+1. Select Play online or press O (the letter).
 2. Host clicks Create online room, then Copy code. Send the code
    privately to up to two friends. Keep the game open.
 3. Friends paste the code under Join a room and click Join.
    The dash is optional. Anyone with the code can try to join.
-4. Wait for everyone to appear in the lobby, choose the map and click
-   Start round. Join between rounds. Open slots become bots.
+4. Everyone picks a car in the lobby. The host chooses the map and
+   clicks Start round. Join between rounds. Open slots become bots.
 
 The game uses Epic Online Services to create a device-linked guest
 identity and connect the Macs. No Epic account login, launcher or
@@ -39,13 +53,32 @@ network. Select your LAN or VPN address and click Host. Send the full
 invite to your friends. They paste it in Join a room and click Join.
 Use a network you trust. LAN invites aren't encrypted.
 
+PICK YOUR CAR
+
+Click a car or cycle with C or the bumpers. Friends can pick the same car.
+Keep your color and callsign when you change cars between rounds.
+
+Outlaw    Balanced pickup. Shockwave damages and pushes rivals within 12 m.
+Striker   Fast wedge with light sides. Afterburn boosts your next front
+          hit if you connect within 0.9 seconds.
+Bastion   Slow, broad hauler. Fortify absorbs up to 16 damage in 2 seconds.
+
+Press F or Triangle when the gauge is ready. The first charge takes
+8 seconds. Each use starts a 16-second cooldown. Wrecks pause charging.
+
 DRIVING
 
 Drive with WASD or the arrow keys. Hit a crate and hold Space to fire.
    R flips you upright when prompted. Hold Tab for a wider view. M mutes.
    A controller also works. Use R2, L2, the left stick, Cross and Circle.
 
-Esc opens your menu. The round keeps going. The host can return everyone
+At speed, steer and hold Shift or Square to drift. Keep the throttle on
+to sustain the slide. Release the handbrake to regain grip.
+Green crosses repair up to 35 health without changing your weapon.
+They return after 18 seconds. Try Dustworks for the longest straights,
+ten jumps and breakaway barrels. The host picks the map in the lobby.
+
+Esc or Options opens your menu. The round keeps going. The host can return everyone
 to the lobby from this menu or press R after the results. A bot takes
 over if a guest leaves. Rejoin from the lobby between rounds.
 Closing the host's room disconnects everyone.

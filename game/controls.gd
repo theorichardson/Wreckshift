@@ -5,7 +5,9 @@ extends RefCounted
 static var devices: Array[int] = [-1,-1]
 static var preferred_slot := 0
 var drive := [Vector2.ZERO,Vector2.ZERO] # x is steering, y is throttle
+var handbrake := [false,false]
 var fire := [false,false]
+var _wait_for_release := false
 
 func sync(connected: Array, shared: bool):
 	if not shared:
@@ -40,6 +42,25 @@ func _axis(slot: int, axis: JoyAxis, deadzone: float) -> float:
 	var raw := Input.get_joy_axis(devices[slot],axis)
 	return signf(raw)*clampf((absf(raw)-deadzone)/(1.-deadzone),0.,1.)
 
+func _wants_start(shared: bool) -> bool:
+	for key in [KEY_W,KEY_S,KEY_UP,KEY_DOWN]:
+		if Input.is_key_pressed(key):
+			return true
+	for slot in (2 if shared else 1):
+		if has_pad(slot) and Input.get_joy_axis(devices[slot],JOY_AXIS_TRIGGER_RIGHT)>.4:
+			return true
+	return false
+
+func enter_setup(shared: bool):
+	# A held throttle from the previous round must not skip setup.
+	_wait_for_release = _wants_start(shared)
+
+func quick_start(shared: bool) -> bool:
+	if not _wants_start(shared):
+		_wait_for_release = false
+		return false
+	return not _wait_for_release
+
 func poll(shared: bool):
 	var up := Input.is_key_pressed(KEY_UP)
 	var down := Input.is_key_pressed(KEY_DOWN)
@@ -51,6 +72,8 @@ func poll(shared: bool):
 	var turn_left := Input.is_key_pressed(KEY_A) or (not shared and left)
 	drive[0] = Vector2(int(turn_right)-int(turn_left),int(forward)-int(reverse))
 	drive[1] = Vector2(int(right)-int(left),int(up)-int(down)) if shared else Vector2.ZERO
+	handbrake[0] = Input.is_key_pressed(KEY_SHIFT)
+	handbrake[1] = shared and Input.is_key_pressed(KEY_SLASH)
 	fire[0] = Input.is_key_pressed(KEY_SPACE)
 	fire[1] = shared and Input.is_key_pressed(KEY_ENTER)
 	for slot in (2 if shared else 1):
@@ -62,4 +85,12 @@ func poll(shared: bool):
 			var throttle := maxf(0.,_axis(slot,JOY_AXIS_TRIGGER_RIGHT,.06))
 			var brake := maxf(0.,_axis(slot,JOY_AXIS_TRIGGER_LEFT,.06))
 			drive[slot].y = throttle-brake
+		handbrake[slot] = handbrake[slot] or pressed(slot,JOY_BUTTON_X)
 		fire[slot] = fire[slot] or pressed(slot,JOY_BUTTON_A) or pressed(slot,JOY_BUTTON_RIGHT_SHOULDER)
+
+func is_xbox(slot: int) -> bool:
+	var name := Input.get_joy_name(devices[slot]).to_lower() if has_pad(slot) else ""
+	return "xbox" in name or "xinput" in name
+
+func button_label(slot: int, ps: String, xbox: String) -> String:
+	return xbox if is_xbox(slot) else ps

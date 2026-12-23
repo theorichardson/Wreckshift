@@ -126,7 +126,7 @@ func mix(dt: float, player, active: bool, player2 = null):
 
 func _motor(index: int, dt: float, truck, active: bool, volume: float):
 	var engine: AudioStreamPlayer = engines[index]
-	var revs := minf(1,absf(truck.wheel_speed)/truck.TOP)
+	var revs := minf(1,absf(truck.wheel_speed)/truck.top_speed)
 	var running: bool = active and truck.hp>0 and not muted
 	gains[index] = move_toward(gains[index],(.064+.045*revs) if running else 0.,dt)
 	engine.volume_linear = gains[index]*volume*(1.-.68*duck)
