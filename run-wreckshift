@@ -1,0 +1,64 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")"
+root="$(pwd -P)"
+godot="$root/.tools/Godot.app/Contents/MacOS/Godot"
+app="$root/Wreckshift Online.app"
+executable="$app/Contents/MacOS/Wreckshift Online"
+
+if [[ ! -x "$godot" || ! -f "$root/.tools/macos.zip" ]]; then
+    echo "Place the Godot 4.8 editor and macOS export template in .tools/ as described in README.md." >&2
+    exit 1
+fi
+
+stage="$root/.tools/wreckshift-build"
+if ! mkdir "$stage"; then
+    echo "A Wreckshift build is already in progress or its staging directory still exists at $stage." >&2
+    exit 1
+fi
+
+previous="$stage/previous.app"
+cleanup() {
+    if [[ -d "$previous" && ! -e "$app" ]]; then
+        mv "$previous" "$app" || return 1
+    fi
+    rm -rf "$stage"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+./setup-epic
+candidate="$stage/$(basename "$app")"
+"$godot" --path "$root/game" --headless --import
+"$godot" --path "$root/game" --headless --export-release macOS "$candidate"
+# Seal nested code from the inside out. Godot's built-in ad hoc signer
+# treats the bundled EOS framework as a plain resource on this export.
+framework="$candidate/Contents/Frameworks/libeosg.macos.template_release.framework"
+codesign --force --sign - "$framework/libEOSSDK-Mac-Shipping.dylib"
+codesign --force --sign - "$framework"
+codesign --force --sign - "$candidate"
+codesign --verify --deep --strict "$candidate"
+lipo "$candidate/Contents/MacOS/Wreckshift Online" -verify_arch arm64 x86_64
+
+# A running instance must exit before its bundle is replaced.
+for pid in $(pgrep -x "Wreckshift Online" || true); do
+    if [[ "$(ps -ww -p "$pid" -o comm=)" != "$executable" ]]; then
+        continue
+    fi
+    kill -TERM "$pid" 2>/dev/null || true
+    for ((attempt = 0; attempt < 50; attempt++)); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "Wreckshift is still running. Close it and rerun ./run-wreckshift." >&2
+        exit 1
+    fi
+done
+
+if [[ -d "$app" ]]; then
+    mv "$app" "$previous"
+fi
+mv "$candidate" "$app"
+open -n -a "$app"

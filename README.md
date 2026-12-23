@@ -1,28 +1,14 @@
-# Wreckshift Online · Mac playtest
+# Wreckshift Online
+
+[**Download Wreckshift Online for macOS**](https://github.com/theorichardson/Wreckshift/releases/latest/download/Wreckshift-macOS-arm64.zip) · [Release notes](https://github.com/theorichardson/Wreckshift/releases/latest)
+
+Unzip the download and open **Wreckshift Online.app**. The same ZIP works on Apple Silicon and Intel Macs. The app is ad-hoc signed and has not been notarized by Apple. See the [playtest guide](PLAYTEST.txt) for setup and troubleshooting.
 
 **Wreckshift Online.app** opens in **Single player** on **Dustworks**. Press **Cross / A** to start, pull **R2 / RT** to start driving immediately, or press **W**. Use the D-pad or left stick to move up and down through setup. Move left or right to change the highlighted option. Press **Circle / B** to return to **Start round**.
 
 For an online match, select **Play online** or press **O**. A configured build offers **Create online room** and a short code. The LAN build uses local network invites. All players need 0.14.0. See [the playtest guide](PLAYTEST.txt).
 
-The host simulates five trucks and sends 30 snapshots per second. Each guest predicts their own driving, then replays unacknowledged inputs after host updates. A damped correction keeps late updates from jerking the chase camera. Prediction stops after 350 ms without acknowledgements. Other trucks follow a short buffer of timestamped poses and coast for up to 67 ms or two metres across packet gaps. Damage, other trucks, weapons, wrecks and rollovers stay under host control. The guest's ms reading measures input to host acknowledgement. Visible corrections can occur during crashes. LAN traffic is unencrypted.
-
-## Epic setup for developers
-
-Run `./setup-epic` before opening the project. It downloads the pinned [EOSG Mac plugin](https://github.com/3ddelano/epic-online-services-godot/releases/tag/3.1.0), checks its digest and puts it under the ignored `game/addons/` directory. The required autoloads are already configured. The [Epic developer portal](https://dev.epicgames.com/portal/) needs a Wreckshift product, sandbox, deployment and an **untrusted player client** with lobby and P2P permissions. See [Epic's client policy guide](https://dev.epicgames.com/docs/epic-online-services/eos-fundamentals/client-and-client-policy/client-policy-guide).
-
-Store the five game client values in the ignored file `game/eos_client.json`. This file ships inside the app and its contents can be extracted. Never put a trusted server credential, personal password or admin token in it.
-
-```json
-{
-  "product_id": "",
-  "sandbox_id": "",
-  "deployment_id": "",
-  "client_id": "",
-  "client_secret": ""
-}
-```
-
-With the client configured, run `"$GODOT" --headless --path game --script res://tests/epic.gd -- --live` to sign in with Device ID, create a real test lobby and close it. Test joining from a second Mac with a distinct device ID. Test a rematch and guest disconnect, then close the room. The normal test suite makes no live Epic requests.
+![Wreckshift Online controller setup on Dustworks](media/Wreckshift-Controller.png)
 
 ## Cars and ultimates
 
@@ -121,6 +107,28 @@ Health and any equipped weapon appear beside the speed readout. Damaged rivals h
 Drive through a crate to load three rockets (orange) or 24 autocannon rounds (mint). The new weapon replaces any remaining rounds. Brackets around a rival’s name indicate aim assist. Crates return after 11 seconds. The radar shows the player as an arrow, opponents as dots and available crates as squares.
 
 Mud tracks last until restart. Each grounded tire prints its tread into the surface texture. The ruts are visual and leave traction unchanged. Panels and glass break off as the truck loses health. Wheels break loose on knockout and disappear after about two seconds. The tires can roll over the striped chassis left behind. The frame clears when the driver respawns, and the final wreck stays in play.
+
+## Networking
+
+The host simulates five trucks and sends 30 snapshots per second. Each guest predicts their own driving, then replays unacknowledged inputs after host updates. A damped correction keeps late updates from jerking the chase camera. Prediction stops after 350 ms without acknowledgements. Other trucks follow a short buffer of timestamped poses and coast for up to 67 ms or two metres across packet gaps. Damage, other trucks, weapons, wrecks and rollovers stay under host control. The guest's ms reading measures input to host acknowledgement. Visible corrections can occur during crashes. LAN traffic is unencrypted.
+
+## Epic setup for developers
+
+Run `./setup-epic` before opening the project. It downloads the pinned [EOSG Mac plugin](https://github.com/3ddelano/epic-online-services-godot/releases/tag/3.1.0), checks its digest and puts it under the ignored `game/addons/` directory. The required autoloads are already configured. The [Epic developer portal](https://dev.epicgames.com/portal/) needs a Wreckshift product, sandbox, deployment and an **untrusted player client** with lobby and P2P permissions. See [Epic's client policy guide](https://dev.epicgames.com/docs/epic-online-services/eos-fundamentals/client-and-client-policy/client-policy-guide).
+
+Store the five game client values in the ignored file `game/eos_client.json`. This file ships inside the app and its contents can be extracted. Never put a trusted server credential, personal password or admin token in it.
+
+```json
+{
+  "product_id": "",
+  "sandbox_id": "",
+  "deployment_id": "",
+  "client_id": "",
+  "client_secret": ""
+}
+```
+
+With the client configured, run `"$GODOT" --headless --path game --script res://tests/epic.gd -- --live` to sign in with Device ID, create a real test lobby and close it. Test joining from a second Mac with a distinct device ID. Test a rematch and guest disconnect, then close the room. The normal test suite makes no live Epic requests.
 
 ## Development
 
